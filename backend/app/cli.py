@@ -1,4 +1,5 @@
-"""Flask CLI: ``flask seed demo``, ``flask users create-admin``, ``flask mongo init-indexes``."""
+"""Flask CLI: ``flask seed demo``, ``flask users create-admin``, ``flask mongo init-indexes``,
+``flask inventory check``."""
 
 from __future__ import annotations
 
@@ -12,20 +13,22 @@ from flask.cli import AppGroup
 seed_cli = AppGroup("seed", help="Datos de demostración (nunca en producción).")
 users_cli = AppGroup("users", help="Administración de usuarios.")
 mongo_cli = AppGroup("mongo", help="Mantenimiento de MongoDB.")
+inventory_cli = AppGroup("inventory", help="Controles de inventario.")
 
 
 @seed_cli.command("demo")
 def seed_demo_command() -> None:
-    """Crea clientes, usuarios, roles y catálogo de demo (idempotente; sin existencias)."""
+    """Crea clientes, usuarios, roles, catálogo y depósitos de demo (idempotente; sin stock)."""
     if current_app.config["APP_ENV"] == "production":
         raise click.ClickException("El seed de demo está deshabilitado en producción.")
     password = current_app.config.get("SEED_DEMO_PASSWORD")
     if not password:
         raise click.ClickException("Defina SEED_DEMO_PASSWORD.")
-    from app.seeds import seed_catalog_demo, seed_demo
+    from app.seeds import seed_catalog_demo, seed_demo, seed_warehouses_demo
 
     created = seed_demo(password)
     created.update(seed_catalog_demo())
+    created.update(seed_warehouses_demo())
     click.echo(
         "Seed demo aplicado: " + ", ".join(f"{key}={value}" for key, value in created.items())
     )
@@ -88,7 +91,25 @@ def init_indexes_command() -> None:
         click.echo(f"{collection}: {', '.join(names)}")
 
 
+@inventory_cli.command("check")
+def inventory_check_command() -> None:
+    """Verifica que cada saldo coincida con la suma de sus movimientos (y lo reservado con las
+    reservas activas). Sale con código 1 si encuentra diferencias."""
+    import json
+
+    from app.modules.inventory.services import check_consistency
+
+    differences = check_consistency()
+    if not differences:
+        click.echo("Inventario consistente: saldos = movimientos; reservado = reservas activas.")
+        return
+    for difference in differences:
+        click.echo(json.dumps(difference, ensure_ascii=False))
+    raise click.ClickException(f"{len(differences)} diferencia(s) de inventario.")
+
+
 def register_cli(app: Flask) -> None:
     app.cli.add_command(seed_cli)
     app.cli.add_command(users_cli)
     app.cli.add_command(mongo_cli)
+    app.cli.add_command(inventory_cli)

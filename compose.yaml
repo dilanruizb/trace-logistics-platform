@@ -63,6 +63,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # Solo development/testing: "flask seed demo" está bloqueado en production.
       SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-}
+      # Evidencias de recepción; vacío = /app/uploads (dentro del bind mount ./backend, ignorado por git).
+      UPLOAD_DIR: ${UPLOAD_DIR:-}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-5000}:5000"
     volumes:

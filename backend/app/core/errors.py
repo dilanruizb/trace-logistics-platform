@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Any
 import marshmallow as ma
 from flask import current_app, jsonify
 from flask_smorest import Api
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.orm.exc import StaleDataError
 from werkzeug.exceptions import HTTPException, InternalServerError
 
 if TYPE_CHECKING:
@@ -86,6 +87,16 @@ class TooManyRequestsError(AppError):
     message = "Demasiadas solicitudes. Intente nuevamente más tarde."
 
 
+def field_error(field: str, message: str) -> dict[str, Any]:
+    """``details`` for a field error, webargs style. Dotted paths nest (``lines.0.quantity`` ->
+    ``{"lines": {"0": {"quantity": [message]}}}``)."""
+    parts = field.split(".")
+    node: Any = [message]
+    for part in reversed(parts):
+        node = {part: node}
+    return {"errors": {"json": node}}
+
+
 # --------------------------------------------------------------------------- #
 # Database integrity errors -> unified error shape (never a 500)
 # --------------------------------------------------------------------------- #
@@ -98,6 +109,9 @@ class ConstraintError:
 
 
 CONFLICT_MESSAGE = "La operación entra en conflicto con el estado actual del recurso."
+CONCURRENCY_CONFLICT = "concurrency_conflict"
+# Deadlock detected / serialization failure / lock not available: safe for the client to retry.
+RETRYABLE_SQLSTATES = frozenset({"40P01", "40001", "55P03"})
 
 # Specific constraints registered by modules (constraint name -> client error).
 _CONSTRAINT_ERRORS: dict[str, ConstraintError] = {}
@@ -200,6 +214,8 @@ def http_exception_response(error: HTTPException):
         )
 
     code = "validation_error" if status == 422 else _snake_case(error.name)
+    if status == 413:  # MAX_CONTENT_LENGTH exceeded (file uploads)
+        code = "file_too_large"
     message = HTTP_MESSAGES.get(status, error.name)
     details: dict[str, Any] = {}
     headers: dict[str, str] = {}
@@ -273,6 +289,37 @@ def register_error_handlers(app: Flask) -> None:
         return error_response(
             app_error.status_code, app_error.code, app_error.message, app_error.details
         )
+
+    @app.errorhandler(StaleDataError)
+    def handle_stale_data(error: StaleDataError):
+        from app.extensions import db
+
+        db.session.rollback()
+        current_app.logger.warning("Concurrent modification detected", exc_info=error)
+        return error_response(
+            409,
+            CONCURRENCY_CONFLICT,
+            "El registro fue modificado por otra operación. Reintente.",
+        )
+
+    @app.errorhandler(OperationalError)
+    def handle_operational_error(error: OperationalError):
+        from app.extensions import db
+
+        db.session.rollback()
+        orig = getattr(error, "orig", None)
+        sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+        if sqlstate in RETRYABLE_SQLSTATES:
+            current_app.logger.warning(
+                "Retryable database conflict", extra={"sqlstate": sqlstate}, exc_info=error
+            )
+            return error_response(
+                409,
+                CONCURRENCY_CONFLICT,
+                "La operación entró en conflicto con otra simultánea. Reintente.",
+            )
+        current_app.logger.exception("Database operational error", exc_info=error)
+        return http_exception_response(InternalServerError())
 
     @app.errorhandler(HTTPException)
     def handle_http_exception(error: HTTPException):

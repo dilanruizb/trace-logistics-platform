@@ -45,6 +45,9 @@ INTERNAL_CODE_TAKEN = "Ya existe un producto con ese código interno para el cli
 IDENTIFIER_TAKEN = "El identificador ya está registrado para un producto del cliente."
 TRACKING_LOCKED = "El tipo de seguimiento no puede cambiar: el producto ya tiene lotes o series."
 PRODUCT_INACTIVE = "El producto está inactivo: no admite nuevas operaciones."
+PRODUCT_HAS_OPERATIONS = (
+    "El producto tiene recepciones, existencias, movimientos o reservas: no puede cambiar de dueño."
+)
 
 EVENT_CREATED = "product.created"
 EVENT_UPDATED = "product.updated"
@@ -320,6 +323,14 @@ def _has_tracking_records(product_id: uuid.UUID) -> bool:
     )
 
 
+def _has_operations(product_id: uuid.UUID) -> bool:
+    """Receipts, stock, movements, transfers or reservations reference the product with
+    ``ON UPDATE RESTRICT``: its owner can no longer change."""
+    from app.modules.inventory.services import product_has_operations
+
+    return product_has_operations(product_id)
+
+
 def _snapshot(product: Product) -> dict[str, Any]:
     return {"product_id": product.id, "sku": product.sku, "name": product.name}
 
@@ -513,6 +524,8 @@ def transfer_owner(ctx: AuthContext, product_id: uuid.UUID, data: dict[str, Any]
             code="transfer_requires_global_scope",
         )
     product = lock_product(ctx, "products.transfer_owner", product_id)
+    if _has_operations(product.id):
+        raise ConflictError(PRODUCT_HAS_OPERATIONS, code="product_has_operations")
     target_id = data["target_customer_id"]
     if target_id == product.customer_id:
         message = "El producto ya pertenece a ese cliente."

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import marshmallow as ma
@@ -106,3 +107,53 @@ class NullableText(TrimmedString):
         if isinstance(value, str) and not value.strip():
             value = None
         return super().deserialize(value, attr, data, **kwargs)
+
+
+# --------------------------------------------------------------------------- quantities
+QUANTITY_PLACES = 3
+QUANTITY_LIMIT = Decimal(10) ** 15  # numeric(18, 3)
+
+
+class QuantityField(ma.fields.Decimal):
+    """Stock quantity: string (or number) with at most 3 decimals, dumped as ``"12.000"``.
+
+    ``allow_zero`` / ``allow_negative`` widen the accepted range (default: strictly positive).
+    Input is never rounded: more decimals than allowed -> 422.
+    """
+
+    def __init__(
+        self, *, allow_zero: bool = False, allow_negative: bool = False, **kwargs: Any
+    ) -> None:
+        super().__init__(places=QUANTITY_PLACES, as_string=True, **kwargs)
+        self.allow_zero = allow_zero
+        self.allow_negative = allow_negative
+
+    def _deserialize(self, value: Any, attr: str | None, data: Any, **kwargs: Any) -> Decimal:
+        if isinstance(value, bool) or value is None:
+            raise self.make_error("invalid")
+        if isinstance(value, str):
+            value = value.strip()
+        try:
+            number = Decimal(str(value))
+        except (InvalidOperation, ValueError) as exc:
+            raise self.make_error("invalid") from exc
+        if not number.is_finite():
+            raise self.make_error("special")
+        exponent = number.as_tuple().exponent
+        if isinstance(exponent, int) and exponent < -QUANTITY_PLACES:
+            raise ma.ValidationError(f"Admite como máximo {QUANTITY_PLACES} decimales.")
+        if abs(number) >= QUANTITY_LIMIT:
+            raise ma.ValidationError("El valor es demasiado grande.")
+        if number == 0 and not self.allow_zero:
+            raise ma.ValidationError(
+                "Debe ser distinto de cero." if self.allow_negative else "Debe ser mayor que cero."
+            )
+        if number < 0 and not self.allow_negative:
+            raise ma.ValidationError("No puede ser negativo.")
+        return number + Decimal("0.000")
+
+
+def quantity_out(**kwargs: Any) -> ma.fields.Decimal:
+    """Output quantity: string with exactly 3 decimals."""
+    kwargs.setdefault("required", True)
+    return ma.fields.Decimal(places=QUANTITY_PLACES, as_string=True, **kwargs)

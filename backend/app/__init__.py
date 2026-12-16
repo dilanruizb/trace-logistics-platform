@@ -73,13 +73,17 @@ def _register_blueprints(api) -> None:
     from app.modules.auth.routes import blp as auth_blp
     from app.modules.categories.routes import blp as categories_blp
     from app.modules.customers.routes import blp as customers_blp
+    from app.modules.inventory.routes import blp as inventory_blp
     from app.modules.lots.routes import blp as lots_blp
     from app.modules.lots.routes import serials_blp
     from app.modules.products.routes import blp as products_blp
     from app.modules.products.routes import identifiers_blp
+    from app.modules.receipts.routes import discrepancies_blp, receipt_orders_blp, receipts_blp
     from app.modules.roles.routes import blp as roles_blp
     from app.modules.roles.routes import permissions_blp
     from app.modules.users.routes import blp as users_blp
+    from app.modules.warehouses.routes import blp as warehouses_blp
+    from app.modules.warehouses.routes import locations_blp
 
     api.register_blueprint(health_blp, url_prefix="/api/v1/health")
     api.register_blueprint(auth_blp, url_prefix="/api/v1/auth")
@@ -92,3 +96,9 @@ def _register_blueprints(api) -> None:
     api.register_blueprint(identifiers_blp, url_prefix="/api/v1/identifiers")
     api.register_blueprint(lots_blp, url_prefix="/api/v1/lots")
     api.register_blueprint(serials_blp, url_prefix="/api/v1/serials")
+    api.register_blueprint(warehouses_blp, url_prefix="/api/v1/warehouses")
+    api.register_blueprint(locations_blp, url_prefix="/api/v1/locations")
+    api.register_blueprint(receipt_orders_blp, url_prefix="/api/v1/receipt-orders")
+    api.register_blueprint(receipts_blp, url_prefix="/api/v1/receipts")
+    api.register_blueprint(discrepancies_blp, url_prefix="/api/v1/discrepancies")
+    api.register_blueprint(inventory_blp, url_prefix="/api/v1/inventory")

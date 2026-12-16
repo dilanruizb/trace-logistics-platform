@@ -3,8 +3,16 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from datetime import timedelta
+from pathlib import Path
 from typing import ClassVar
+
+# backend/uploads (ignored by git); in the container the backend lives in /app.
+DEFAULT_UPLOAD_DIR = str(Path(__file__).resolve().parents[2] / "uploads")
+EVIDENCE_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+# Whole request limit: the 10 MB file plus the multipart envelope and the form fields.
+MAX_REQUEST_BYTES = EVIDENCE_MAX_UPLOAD_BYTES + 1024 * 1024
 
 INSECURE_SECRET_VALUES = frozenset({"", "change-me", "changeme", "secret", "dev"})
 MIN_SECRET_LENGTH = 32
@@ -132,6 +140,14 @@ class Config:
         # CORS
         self.CORS_ORIGINS = _env_list("CORS_ORIGINS", "http://localhost:5173")
 
+        # File uploads (receipt evidences). Requests above MAX_CONTENT_LENGTH -> 413.
+        self.UPLOAD_DIR = _env("UPLOAD_DIR", self._default_upload_dir())
+        self.MAX_CONTENT_LENGTH = MAX_REQUEST_BYTES
+        self.EVIDENCE_MAX_BYTES = EVIDENCE_MAX_UPLOAD_BYTES
+
+    def _default_upload_dir(self) -> str:
+        return DEFAULT_UPLOAD_DIR
+
     def _mongo_db_name(self) -> str:
         return _env("MONGO_DB", "trace_events") or "trace_events"
 
@@ -157,6 +173,10 @@ class TestingConfig(Config):
 
     def _mongo_db_name(self) -> str:
         return _env("MONGO_TEST_DB", "trace_events_test") or "trace_events_test"
+
+    def _default_upload_dir(self) -> str:
+        # Never write test files next to the real evidences.
+        return str(Path(tempfile.gettempdir()) / "trace-test-uploads")
 
 
 class ProductionConfig(Config):

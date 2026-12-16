@@ -21,6 +21,10 @@ CODE = [
 ]
 
 
+def status_reason_field() -> NullableText:
+    return NullableText(validate=ma.validate.Length(min=5, max=500), load_only=True)
+
+
 def today_utc():
     return datetime.now(UTC).date()
 
@@ -47,6 +51,9 @@ class LotUpdateSchema(InputSchema):
     manufactured_on = ma.fields.Date(allow_none=True)
     expires_on = ma.fields.Date(allow_none=True)
     status = ma.fields.String(validate=ma.validate.OneOf(LOT_STATUSES))
+    # Input only: reason of a status change (required to reactivate a BLOCKED / QUARANTINE lot);
+    # stored in the audit event, not in the lot.
+    status_reason = status_reason_field()
     notes = NullableText(validate=ma.validate.Length(max=1000))
 
 
@@ -91,6 +98,8 @@ class SerialCreateSchema(InputSchema):
 
 class SerialUpdateSchema(InputSchema):
     status = ma.fields.String(validate=ma.validate.OneOf(SERIAL_STATUSES))
+    # Input only (required to reactivate a BLOCKED serial); stored in the audit event.
+    status_reason = status_reason_field()
     notes = NullableText(validate=ma.validate.Length(max=1000))
 
 

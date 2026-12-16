@@ -95,3 +95,13 @@ def can_read_shared(ctx: AuthContext, permission: str, customer_id: uuid.UUID | 
     if customer_id is None:
         return ctx.has(permission)
     return ctx.can_access(permission, customer_id)
+
+
+INTERNAL_USER_REQUIRED = "internal_user_required"
+INTERNAL_ONLY_MESSAGE = "La operación solo está disponible para usuarios internos."
+
+
+def require_internal(ctx: AuthContext, message: str | None = None) -> None:
+    """External (customer) users cannot run operational actions: 403 ``internal_user_required``."""
+    if not ctx.is_internal:
+        raise ForbiddenError(message or INTERNAL_ONLY_MESSAGE, code=INTERNAL_USER_REQUIRED)

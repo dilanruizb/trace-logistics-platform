@@ -28,6 +28,14 @@ CUSTOMER_KEYS = {
     "is_active",
     "created_at",
     "updated_at",
+    # Etapa 3
+    "trade_name",
+    "city",
+    "province",
+    "country_code",
+    "notes",
+    "created_by",
+    "updated_by",
 }
 
 

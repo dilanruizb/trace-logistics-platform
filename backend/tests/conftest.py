@@ -28,6 +28,12 @@ TRANSACTIONAL_TABLES = (
     "auth_sessions",
     "user_roles",
     "users",
+    "product_serials",
+    "product_lots",
+    "product_identifiers",
+    "products",
+    "product_categories",
+    "customer_contacts",
     "customers",
 )
 

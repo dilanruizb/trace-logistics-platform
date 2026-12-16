@@ -37,10 +37,23 @@ PERMISSION_CATALOG = {
     "audit.read",
 }
 
+# Etapa 3 (migration 298de03d897b): catalogue permissions.
+CATALOG_PERMISSIONS = {
+    "products.create",
+    "products.update",
+    "products.disable",
+    "products.transfer_owner",
+    "categories.manage",
+    "identifiers.manage",
+    "lots.manage",
+}
+PERMISSION_CATALOG = PERMISSION_CATALOG | CATALOG_PERMISSIONS
+
 SYSTEM_ROLES = {
     "SUPER_ADMIN": PERMISSION_CATALOG,
     "LOGISTICS_ADMIN": PERMISSION_CATALOG - {"roles.manage"},
-    "SUPERVISOR": {
+    "SUPERVISOR": (CATALOG_PERMISSIONS - {"products.transfer_owner"})
+    | {
         "users.read",
         "customers.read",
         "products.read",
@@ -52,8 +65,21 @@ SYSTEM_ROLES = {
         "shipments.manage",
         "reports.read",
     },
-    "RECEIVING_OPERATOR": {"customers.read", "products.read", "inventory.read", "receipts.create"},
-    "WAREHOUSE_OPERATOR": {"customers.read", "products.read", "inventory.read", "inventory.move"},
+    "RECEIVING_OPERATOR": {
+        "customers.read",
+        "products.read",
+        "inventory.read",
+        "receipts.create",
+        "identifiers.manage",
+        "lots.manage",
+    },
+    "WAREHOUSE_OPERATOR": {
+        "customers.read",
+        "products.read",
+        "inventory.read",
+        "inventory.move",
+        "identifiers.manage",
+    },
     "PICKER": {"products.read", "inventory.read"},
     "DISPATCH_OPERATOR": {
         "customers.read",

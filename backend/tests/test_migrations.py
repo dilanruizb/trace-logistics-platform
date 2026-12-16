@@ -136,13 +136,31 @@ EXPECTED_TABLES = {
     "auth_login_attempts",
 }
 
+# Etapa 3 (head revision 298de03d897b).
+CATALOG_TABLES = {
+    "customer_contacts",
+    "product_categories",
+    "products",
+    "product_identifiers",
+    "product_lots",
+    "product_serials",
+}
+CATALOG_TRIGGERS = {
+    "trg_product_categories_hierarchy",
+    "trg_products_integrity",
+    "trg_product_identifiers_product",
+    "trg_product_lots_product",
+    "trg_product_serials_product",
+}
+
 
 def _assert_at_head(state: dict) -> None:
     assert state["version"] == _head()
-    assert state["tables"] >= EXPECTED_TABLES
+    assert state["tables"] >= EXPECTED_TABLES | CATALOG_TABLES
     assert "trg_user_roles_customer_scope" in state["triggers"]
+    assert state["triggers"] >= CATALOG_TRIGGERS
     assert "user_roles_customer_scope" in state["functions"]
-    assert state["counts"]["permissions"] == 20
+    assert state["counts"]["permissions"] == 27
     assert state["counts"]["system_roles"] == 10
     assert state["counts"]["role_permissions"] > 0
 
@@ -169,7 +187,11 @@ def test_step_down_and_up_one_revision(temp_db_url):
     _flask_db(temp_db_url, "downgrade")  # default: -1
     state = _state(temp_db_url)
     assert state["version"] is not None and state["version"] != _head()
-    assert not (EXPECTED_TABLES & state["tables"])
+    # One step down removes only the catalogue (Etapa 3); the Etapa 2 schema stays.
+    assert not (CATALOG_TABLES & state["tables"])
+    assert state["tables"] >= EXPECTED_TABLES
+    assert not (CATALOG_TRIGGERS & state["triggers"])
+    assert state["counts"]["permissions"] == 20
 
     _flask_db(temp_db_url, "upgrade")
     _assert_at_head(_state(temp_db_url))

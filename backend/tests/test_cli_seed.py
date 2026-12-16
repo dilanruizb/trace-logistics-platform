@@ -30,6 +30,16 @@ def test_seed_demo_is_idempotent(app):
     assert _count(app, "SELECT count(*) FROM users") == 6
     assert _count(app, "SELECT count(*) FROM customers") == 2
     assert _count(app, "SELECT count(*) FROM user_roles") == 6
+    # Etapa 3: demo catalogue (master data only, idempotent, no invented commercial barcodes).
+    assert _count(app, "SELECT count(*) FROM product_categories") == 5
+    assert _count(app, "SELECT count(*) FROM products") == 5
+    assert _count(app, "SELECT count(*) FROM product_lots") == 2
+    assert _count(app, "SELECT count(*) FROM product_serials") == 2
+    assert (
+        _count(app, "SELECT count(*) FROM product_identifiers WHERE identifier_type <> 'INTERNAL'")
+        == 0
+    )
+    assert "products=5" in first.output and "products=0" in second.output
 
 
 def test_seed_demo_blocked_in_production(app):

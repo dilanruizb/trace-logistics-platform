@@ -98,7 +98,13 @@ jobs:
           sed -i "s/^JWT_SECRET_KEY=.*/JWT_SECRET_KEY=$(openssl rand -hex 32)/" .env
       - name: Levantar la pila
         run: docker compose up -d --build --wait --wait-timeout 300
-      - run: docker compose exec -T backend flask db upgrade
+      - name: Migraciones, índices de Mongo y datos demo
+        run: |
+          docker compose exec -T backend flask db upgrade
+          docker compose exec -T backend flask mongo init-indexes
+          docker compose exec -T backend flask seed demo
+      - name: Health de la API a través del proxy del frontend
+        run: curl -fsS http://localhost:5173/api/v1/health
       - uses: actions/setup-node@v4
         with:
           node-version: "22"

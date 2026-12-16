@@ -27,10 +27,14 @@ FROM deps AS build
 ARG VITE_API_URL=/api/v1
 ENV VITE_API_URL=${VITE_API_URL}
 COPY . .
-RUN npm run build
+COPY --from=nginx-config csp-hashes.mjs /tmp/csp-hashes.mjs
+RUN npm run build \
+    && node /tmp/csp-hashes.mjs dist/index.html > /app/csp-hashes.conf
 
 FROM nginx:alpine AS prod
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build /app/csp-hashes.conf /etc/nginx/snippets/trace-csp-hashes.conf
+COPY --from=nginx-config security-headers.conf /etc/nginx/snippets/trace-security-headers.conf
 COPY --from=nginx-config nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1/ || exit 1

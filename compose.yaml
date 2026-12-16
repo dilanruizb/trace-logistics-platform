@@ -49,6 +49,20 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-trace}
       TEST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_TEST_DB:-trace_test}
       MONGO_URI: mongodb://${MONGO_INITDB_ROOT_USERNAME}:${MONGO_INITDB_ROOT_PASSWORD}@mongo:27017/?authSource=admin
+      MONGO_DB: ${MONGO_DB:-trace_events}
+      MONGO_TEST_DB: ${MONGO_TEST_DB:-trace_events_test}
+      # Vacío = por defecto del entorno (Secure=true solo en production). Nunca forzar false aquí.
+      JWT_COOKIE_SECURE: ${JWT_COOKIE_SECURE:-}
+      LOGIN_MAX_FAILURES_PER_EMAIL: ${LOGIN_MAX_FAILURES_PER_EMAIL:-5}
+      LOGIN_MAX_FAILURES_PER_IP: ${LOGIN_MAX_FAILURES_PER_IP:-20}
+      LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-900}
+      # En esta pila de desarrollo el navegador llega al backend a través del proxy de Vite
+      # (contenedor frontend), que hoy no agrega X-Forwarded-For: con 0 o 1 la IP vista es la del
+      # contenedor frontend. Con nginx (imagen prod del frontend) delante usar 1.
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Solo development/testing: "flask seed demo" está bloqueado en production.
+      SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-5000}:5000"
     volumes:
@@ -81,6 +95,12 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5173/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
 
 volumes:
   postgres_data:

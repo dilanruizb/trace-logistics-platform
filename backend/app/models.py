@@ -4,6 +4,7 @@ Import every module's ``models`` here so that SQLAlchemy metadata is fully popul
 Alembic autogenerate sees all tables. Owned by the database engineer.
 """
 
+from app.modules.approvals.models import ApprovalPolicy, RequestApproval
 from app.modules.auth.models import AuthSession, LoginAttempt, RefreshToken
 from app.modules.categories.models import Category
 from app.modules.customers.models import Customer, CustomerContact
@@ -16,6 +17,15 @@ from app.modules.inventory.models import (
     InventoryTransferLine,
 )
 from app.modules.lots.models import Lot, Serial
+from app.modules.orders.models import (
+    OperationRequest,
+    OperationRequestLine,
+    Order,
+    OrderEvent,
+    OrderLine,
+    RequestAttachment,
+)
+from app.modules.picking.models import PickingDifference, PickingLine, PickingOrder
 from app.modules.products.models import Product, ProductIdentifier
 from app.modules.receipts.models import (
     Receipt,
@@ -30,6 +40,7 @@ from app.modules.users.models import Permission, Role, RolePermission, User, Use
 from app.modules.warehouses.models import Location, Warehouse
 
 __all__ = [
+    "ApprovalPolicy",
     "AuthSession",
     "Category",
     "Customer",
@@ -43,7 +54,15 @@ __all__ = [
     "Location",
     "LoginAttempt",
     "Lot",
+    "OperationRequest",
+    "OperationRequestLine",
+    "Order",
+    "OrderEvent",
+    "OrderLine",
     "Permission",
+    "PickingDifference",
+    "PickingLine",
+    "PickingOrder",
     "Product",
     "ProductIdentifier",
     "Receipt",
@@ -54,6 +73,8 @@ __all__ = [
     "ReceiptOrder",
     "ReceiptOrderLine",
     "RefreshToken",
+    "RequestApproval",
+    "RequestAttachment",
     "Role",
     "RolePermission",
     "Serial",

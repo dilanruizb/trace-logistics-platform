@@ -23,6 +23,23 @@ DEMO_PASSWORD = "Trace-Demo-2026!"
 
 # Tables with per-test data (reference data -- permissions, system roles -- is preserved).
 TRANSACTIONAL_TABLES = (
+    # Etapa 4: warehouses, receipts and inventory (also restarts the owned number sequences).
+    "inventory_reservation_allocations",
+    "inventory_reservations",
+    "inventory_transfer_lines",
+    "inventory_transfers",
+    "inventory_movements",
+    "inventory_balances",
+    "receipt_discrepancies",
+    "receipt_evidences",
+    "receipt_line_serials",
+    "receipt_lines",
+    "receipts",
+    "receipt_order_lines",
+    "receipt_orders",
+    "locations",
+    "warehouses",
+    # Etapas 2-3.
     "auth_login_attempts",
     "auth_refresh_tokens",
     "auth_sessions",
@@ -45,10 +62,12 @@ def pytest_configure(config):
 
 
 @pytest.fixture
-def app():
+def app(tmp_path):
     if not os.environ.get("TEST_DATABASE_URL"):
         pytest.fail("TEST_DATABASE_URL must be set to run the backend test suite.")
     app = create_app("testing")
+    # Receipt evidences of each test go to its own temporary directory (removed by pytest).
+    app.config["UPLOAD_DIR"] = str(tmp_path / "uploads")
     yield app
 
 
@@ -201,3 +220,14 @@ def make_user(client, auth_headers, admin_headers):
         return user_id, auth_headers(email, TEST_PASSWORD)
 
     return _make
+
+
+@pytest.fixture
+def inventory_consistent(app, clean_db):
+    """After the test: every balance equals the sum of its movements and reserved quantities
+    equal the active reservation allocations (``inventory.services.check_consistency``)."""
+    yield
+    from tests.inventory_helpers import check_consistency
+
+    differences = check_consistency(app)
+    assert differences == [], differences

@@ -153,14 +153,71 @@ CATALOG_TRIGGERS = {
     "trg_product_serials_product",
 }
 
+# Etapa 4 (head revision c33d2ddfd479).
+INVENTORY_TABLES = {
+    "warehouses",
+    "locations",
+    "receipt_orders",
+    "receipt_order_lines",
+    "receipts",
+    "receipt_lines",
+    "receipt_line_serials",
+    "receipt_evidences",
+    "receipt_discrepancies",
+    "inventory_balances",
+    "inventory_movements",
+    "inventory_transfers",
+    "inventory_transfer_lines",
+    "inventory_reservations",
+    "inventory_reservation_allocations",
+}
+INVENTORY_TRIGGERS = {
+    "trg_warehouses_integrity",
+    "trg_locations_integrity",
+    "trg_inventory_movements_immutable",
+    "trg_inventory_movements_tracking",
+    "trg_inventory_balances_tracking",
+    "trg_inventory_transfer_lines_tracking",
+    "trg_receipt_lines_tracking",
+}
+INVENTORY_FUNCTIONS = {
+    "trace_format_number",
+    "warehouses_integrity_check",
+    "locations_integrity_check",
+    "inventory_movements_immutable",
+    "inventory_tracking_check",
+}
+INVENTORY_SEQUENCES = {
+    "receipt_order_number_seq",
+    "receipt_number_seq",
+    "discrepancy_number_seq",
+    "inventory_movement_number_seq",
+    "inventory_transfer_number_seq",
+    "inventory_reservation_number_seq",
+}
+
+
+def _sequences(url) -> set[str]:
+    engine = sa.create_engine(url)
+    try:
+        with engine.connect() as conn:
+            return set(
+                conn.execute(
+                    sa.text("SELECT sequencename FROM pg_sequences WHERE schemaname = 'public'")
+                ).scalars()
+            )
+    finally:
+        engine.dispose()
+
 
 def _assert_at_head(state: dict) -> None:
     assert state["version"] == _head()
-    assert state["tables"] >= EXPECTED_TABLES | CATALOG_TABLES
+    assert state["tables"] >= EXPECTED_TABLES | CATALOG_TABLES | INVENTORY_TABLES
     assert "trg_user_roles_customer_scope" in state["triggers"]
-    assert state["triggers"] >= CATALOG_TRIGGERS
+    assert state["triggers"] >= CATALOG_TRIGGERS | INVENTORY_TRIGGERS
     assert "user_roles_customer_scope" in state["functions"]
-    assert state["counts"]["permissions"] == 27
+    assert state["functions"] >= INVENTORY_FUNCTIONS
+    assert state["counts"]["permissions"] == 34
     assert state["counts"]["system_roles"] == 10
     assert state["counts"]["role_permissions"] > 0
 
@@ -169,12 +226,14 @@ def test_upgrade_downgrade_upgrade(temp_db_url):
     _flask_db(temp_db_url, "upgrade")
     first = _state(temp_db_url)
     _assert_at_head(first)
+    assert _sequences(temp_db_url) >= INVENTORY_SEQUENCES
 
     _flask_db(temp_db_url, "downgrade", "base")
     empty = _state(temp_db_url)
     assert empty["version"] is None
     assert empty["tables"] == set()
     assert empty["functions"] == set() and empty["triggers"] == set()
+    assert _sequences(temp_db_url) == set()
 
     _flask_db(temp_db_url, "upgrade")
     second = _state(temp_db_url)
@@ -187,11 +246,14 @@ def test_step_down_and_up_one_revision(temp_db_url):
     _flask_db(temp_db_url, "downgrade")  # default: -1
     state = _state(temp_db_url)
     assert state["version"] is not None and state["version"] != _head()
-    # One step down removes only the catalogue (Etapa 3); the Etapa 2 schema stays.
-    assert not (CATALOG_TABLES & state["tables"])
-    assert state["tables"] >= EXPECTED_TABLES
-    assert not (CATALOG_TRIGGERS & state["triggers"])
-    assert state["counts"]["permissions"] == 20
+    # One step down removes only warehouses/receipts/inventory (Etapa 4); Etapas 2-3 stay.
+    assert not (INVENTORY_TABLES & state["tables"])
+    assert state["tables"] >= EXPECTED_TABLES | CATALOG_TABLES
+    assert not (INVENTORY_TRIGGERS & state["triggers"])
+    assert not (INVENTORY_FUNCTIONS & state["functions"])
+    assert state["triggers"] >= CATALOG_TRIGGERS
+    assert not (INVENTORY_SEQUENCES & _sequences(temp_db_url))
+    assert state["counts"]["permissions"] == 27
 
     _flask_db(temp_db_url, "upgrade")
     _assert_at_head(_state(temp_db_url))

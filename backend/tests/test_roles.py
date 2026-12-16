@@ -12,7 +12,7 @@ pytestmark = pytest.mark.usefixtures("demo_data")
 def test_list_permissions(client, auth_headers):
     perms = client.get("/api/v1/permissions", headers=auth_headers(AUDITOR)).get_json()
 
-    assert len(perms) == 27
+    assert len(perms) == 34
     assert all(set(p) == {"id", "code", "description"} for p in perms)
     assert [p["code"] for p in perms] == sorted(p["code"] for p in perms)
 
@@ -30,9 +30,9 @@ def test_list_roles(client, admin_headers):
         "is_active",
         "permissions",
     }
-    assert picker["permissions"] == ["inventory.read", "products.read"]
+    assert picker["permissions"] == ["inventory.read", "products.read", "warehouses.read"]
     assert all(r["is_system_role"] for r in roles.values())
-    assert len(roles["SUPER_ADMIN"]["permissions"]) == 27
+    assert len(roles["SUPER_ADMIN"]["permissions"]) == 34
 
 
 def test_create_role(client, admin_headers):
@@ -85,7 +85,7 @@ def test_update_role_permissions(client, admin_headers):
     r = client.put(path, json={"permission_codes": ["products.read"]}, headers=admin_headers)
     assert r.status_code == 200 and r.get_json()["permissions"] == ["products.read"]
     event = mongo_events("role.permissions_updated")[0]
-    assert event["payload"]["removed"] == ["inventory.read"]
+    assert event["payload"]["removed"] == ["inventory.read", "warehouses.read"]
 
     assert_error(
         client.put(

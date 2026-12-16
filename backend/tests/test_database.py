@@ -47,12 +47,24 @@ CATALOG_PERMISSIONS = {
     "identifiers.manage",
     "lots.manage",
 }
-PERMISSION_CATALOG = PERMISSION_CATALOG | CATALOG_PERMISSIONS
+# Etapa 4 (migration c33d2ddfd479): warehouses, receipts and inventory permissions.
+INVENTORY_PERMISSIONS = {
+    "warehouses.read",
+    "warehouses.manage",
+    "receipts.read",
+    "discrepancies.resolve",
+    "inventory.adjust",
+    "inventory.reserve",
+    # Decisión del responsable (2026-12-16): reactivation of blocked/quarantined lots and serials.
+    "lots.release",
+}
+PERMISSION_CATALOG = PERMISSION_CATALOG | CATALOG_PERMISSIONS | INVENTORY_PERMISSIONS
 
 SYSTEM_ROLES = {
     "SUPER_ADMIN": PERMISSION_CATALOG,
     "LOGISTICS_ADMIN": PERMISSION_CATALOG - {"roles.manage"},
     "SUPERVISOR": (CATALOG_PERMISSIONS - {"products.transfer_owner"})
+    | INVENTORY_PERMISSIONS
     | {
         "users.read",
         "customers.read",
@@ -72,6 +84,8 @@ SYSTEM_ROLES = {
         "receipts.create",
         "identifiers.manage",
         "lots.manage",
+        "warehouses.read",
+        "receipts.read",
     },
     "WAREHOUSE_OPERATOR": {
         "customers.read",
@@ -79,14 +93,17 @@ SYSTEM_ROLES = {
         "inventory.read",
         "inventory.move",
         "identifiers.manage",
+        "warehouses.read",
+        "receipts.read",
     },
-    "PICKER": {"products.read", "inventory.read"},
+    "PICKER": {"products.read", "inventory.read", "warehouses.read"},
     "DISPATCH_OPERATOR": {
         "customers.read",
         "products.read",
         "inventory.read",
         "shipments.read",
         "shipments.manage",
+        "warehouses.read",
     },
     "CARRIER": {"shipments.read"},
     "AUDITOR": {
@@ -98,6 +115,8 @@ SYSTEM_ROLES = {
         "shipments.read",
         "reports.read",
         "audit.read",
+        "warehouses.read",
+        "receipts.read",
     },
     "CUSTOMER_USER": {
         "customers.read",
@@ -106,6 +125,7 @@ SYSTEM_ROLES = {
         "orders.create",
         "shipments.read",
         "reports.read",
+        "receipts.read",
     },
 }
 

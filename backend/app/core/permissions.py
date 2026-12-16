@@ -204,11 +204,13 @@ def current_auth() -> AuthContext:
 F = TypeVar("F", bound=Callable[..., Any])
 
 
-def require_permission(*permissions: str) -> Callable[[F], F]:
+def require_permission(*permissions: str, internal_only: bool = False) -> Callable[[F], F]:
     """Require a valid session and **all** the given permissions (each in at least one scope).
 
     401 if the access token is missing/invalid/expired/revoked or the user is inactive;
     403 ``forbidden`` if a permission is missing. Scope (which customers) is checked by services.
+    ``internal_only``: customer (external) users get 403 ``internal_user_required`` before the
+    permission check (operations they never run, even holding the permission).
     Place it **above** ``@blp.arguments`` so authentication happens before input validation.
     """
 
@@ -216,6 +218,11 @@ def require_permission(*permissions: str) -> Callable[[F], F]:
         @wraps(fn)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             ctx = authenticate_request()
+            if internal_only and not ctx.is_internal:
+                raise ForbiddenError(
+                    "La operación solo está disponible para usuarios internos.",
+                    code="internal_user_required",
+                )
             missing = [code for code in permissions if not ctx.has(code)]
             if missing:
                 raise ForbiddenError(details={"required_permissions": list(permissions)})

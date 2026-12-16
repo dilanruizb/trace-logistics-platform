@@ -23,9 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import tempfile
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -38,6 +36,7 @@ from flask import current_app
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
+from app.core import uploads
 from app.core.errors import (
     AppError,
     ConflictError,
@@ -270,50 +269,81 @@ def create_receipt_order(ctx: AuthContext, data: dict[str, Any]) -> ReceiptOrder
         inventory.check_quantity(product, line["expected_quantity"], f"{prefix}expected_quantity")
         lines.append((product, line))
 
+    order = insert_receipt_order(
+        user_id=ctx.user_id,
+        customer_id=customer_id,
+        warehouse_id=warehouse.id,
+        header=data,
+        lines=[
+            (product.id, line["expected_quantity"], line.get("notes")) for product, line in lines
+        ],
+    )
+    order_id = order.id
+    payload = receipt_order_created_payload(order)
+    db.session.commit()
+    EventStore.record(
+        EVENT_ORDER_CREATED, actor_user_id=ctx.user_id, customer_id=customer_id, payload=payload
+    )
+    return get_receipt_order(ctx, order_id)
+
+
+def insert_receipt_order(
+    *,
+    user_id: uuid.UUID,
+    customer_id: uuid.UUID,
+    warehouse_id: uuid.UUID,
+    header: dict[str, Any],
+    lines: list[tuple[uuid.UUID, Decimal, str | None]],
+) -> ReceiptOrder:
+    """Insert an OPEN receipt order and its lines (``(product_id, expected_quantity, notes)``,
+    already validated: active products of the customer, one line per product). The caller owns
+    the transaction (also used when an approved INBOUND request is converted, Etapa 5)."""
     order = ReceiptOrder(
         id=uuid.uuid4(),
         customer_id=customer_id,
-        warehouse_id=warehouse.id,
-        supplier_name=data["supplier_name"],
-        supplier_reference=data.get("supplier_reference"),
-        expected_date=data.get("expected_date"),
+        warehouse_id=warehouse_id,
+        supplier_name=header["supplier_name"],
+        supplier_reference=header.get("supplier_reference"),
+        expected_date=header.get("expected_date"),
         status="OPEN",
-        notes=data.get("notes"),
-        created_by_id=ctx.user_id,
-        updated_by_id=ctx.user_id,
+        notes=header.get("notes"),
+        created_by_id=user_id,
+        updated_by_id=user_id,
     )
     db.session.add(order)
     db.session.flush()
-    for product, line in lines:
+    for product_id, quantity, notes in lines:
         db.session.add(
             ReceiptOrderLine(
                 id=uuid.uuid4(),
                 receipt_order_id=order.id,
                 customer_id=customer_id,
-                product_id=product.id,
-                expected_quantity=line["expected_quantity"],
-                notes=line.get("notes"),
+                product_id=product_id,
+                expected_quantity=quantity,
+                notes=notes,
                 created_at=sa.func.clock_timestamp(),  # keeps the request order
             )
         )
     db.session.flush()
-    order_id, number = order.id, order.number
-    db.session.commit()
-    EventStore.record(
-        EVENT_ORDER_CREATED,
-        actor_user_id=ctx.user_id,
-        customer_id=customer_id,
-        payload={
-            "receipt_order_id": order_id,
-            "number": number,
-            "warehouse_id": warehouse.id,
-            "lines": [
-                {"product_id": p.id, "expected_quantity": str(line["expected_quantity"])}
-                for p, line in lines
-            ],
-        },
-    )
-    return get_receipt_order(ctx, order_id)
+    return order
+
+
+def receipt_order_created_payload(order: ReceiptOrder) -> dict[str, Any]:
+    """Payload of the ``receipt_order.created`` event (read before the commit)."""
+    lines = db.session.scalars(
+        sa.select(ReceiptOrderLine)
+        .where(ReceiptOrderLine.receipt_order_id == order.id)
+        .order_by(ReceiptOrderLine.created_at, ReceiptOrderLine.id)
+    ).all()
+    return {
+        "receipt_order_id": order.id,
+        "number": order.number,
+        "warehouse_id": order.warehouse_id,
+        "lines": [
+            {"product_id": line.product_id, "expected_quantity": str(line.expected_quantity)}
+            for line in lines
+        ],
+    }
 
 
 def update_receipt_order(
@@ -997,52 +1027,14 @@ def get_receipt(ctx: AuthContext, receipt_id: uuid.UUID) -> Receipt:
 
 
 # --------------------------------------------------------------------------- evidences
-# extension -> (content type, signature check)
-EVIDENCE_TYPES: dict[str, str] = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-    ".pdf": "application/pdf",
-}
-_UNSAFE_NAME = re.compile(r"[\x00-\x1f\x7f/\\:*?\"<>|]+")
-
-
-def _signature_ok(content_type: str, head: bytes) -> bool:
-    if content_type == "image/jpeg":
-        return head.startswith(b"\xff\xd8\xff")
-    if content_type == "image/png":
-        return head.startswith(b"\x89PNG\r\n\x1a\n")
-    if content_type == "image/webp":
-        return len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP"
-    if content_type == "application/pdf":
-        return head.startswith(b"%PDF-")
-    return False
-
-
-def sanitize_file_name(raw: str | None, extension: str) -> str:
-    """Base name only, no control / path characters, at most 255 characters (extension kept)."""
-    name = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
-    name = _UNSAFE_NAME.sub("_", name).strip(" .")
-    if not name or not name.lower().endswith(extension):
-        name = f"{name or 'evidencia'}{extension}" if name else f"evidencia{extension}"
-    if len(name) > 255:
-        stem = name[: -len(extension)]
-        name = stem[: 255 - len(extension)] + extension
-    return name
-
-
-def _unsupported(message: str) -> AppError:
-    return AppError(
-        message,
-        code="unsupported_file_type",
-        status_code=415,
-        details={**field_error("file", message), "allowed": sorted(set(EVIDENCE_TYPES.values()))},
-    )
+# Shared document validation (extension, declared MIME type, size, signature): app.core.uploads.
+EVIDENCE_TYPES: dict[str, str] = uploads.DOCUMENT_TYPES
+UPLOAD_AREA = "receipts"
+sanitize_file_name = uploads.sanitize_file_name
 
 
 def _upload_root() -> Path:
-    return Path(current_app.config["UPLOAD_DIR"]) / "receipts"
+    return uploads.upload_root(UPLOAD_AREA)
 
 
 def upload_evidence(
@@ -1052,56 +1044,20 @@ def upload_evidence(
     receipt = _visible_receipt(ctx, receipt_id)
     if not ctx.can_access(CREATE, receipt.customer_id):
         raise scope_violation()
-    if upload is None or not getattr(upload, "filename", None):
-        message = "Adjunte un archivo."
-        raise ValidationError(message, details=field_error("file", message))
-
-    extension = Path(upload.filename.replace("\\", "/")).suffix.lower()
-    content_type = EVIDENCE_TYPES.get(extension)
-    if content_type is None:
-        raise _unsupported("Tipo de archivo no admitido: JPEG, PNG, WEBP o PDF.")
-    declared = (upload.mimetype or "").lower()
-    if declared != content_type:
-        raise _unsupported("El tipo declarado del archivo no coincide con su extensión.")
-
     max_bytes = int(current_app.config.get("EVIDENCE_MAX_BYTES", EVIDENCE_MAX_BYTES))
-    content = upload.stream.read(max_bytes + 1)
-    if len(content) > max_bytes:
-        raise AppError(
-            f"El archivo supera el máximo de {max_bytes // (1024 * 1024)} MB.",
-            code="file_too_large",
-            status_code=413,
-            details={"max_bytes": max_bytes},
-        )
-    if not content:
-        message = "El archivo está vacío."
-        raise ValidationError(message, details=field_error("file", message))
-    if not _signature_ok(content_type, content[:16]):
-        raise _unsupported("El contenido del archivo no corresponde a su tipo.")
-
-    digest = hashlib.sha256(content).hexdigest()
-    stored_name = f"{uuid.uuid4().hex}{extension}"
-    root = _upload_root()
-    root.mkdir(parents=True, exist_ok=True)
-    final_path = root / stored_name
-    fd, tmp_name = tempfile.mkstemp(dir=root, prefix=".upload-")
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(content)
-        os.replace(tmp_name, final_path)
-    except OSError:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
+    validated = uploads.validate_upload(upload, max_bytes=max_bytes)
+    stored_name, final_path = uploads.store_upload(UPLOAD_AREA, validated)
+    content_type, digest = validated.content_type, validated.sha256
 
     try:
         evidence = ReceiptEvidence(
             id=uuid.uuid4(),
             receipt_id=receipt.id,
             customer_id=receipt.customer_id,
-            file_name=sanitize_file_name(upload.filename, extension),
+            file_name=validated.file_name,
             stored_name=stored_name,
             content_type=content_type,
-            size_bytes=len(content),
+            size_bytes=validated.size,
             sha256=digest,
             description=description,
             uploaded_by_id=ctx.user_id,
@@ -1123,7 +1079,7 @@ def upload_evidence(
             "evidence_id": evidence_id,
             "file_name": file_name,
             "content_type": content_type,
-            "size_bytes": len(content),
+            "size_bytes": validated.size,
             "sha256": digest,
         },
     )
@@ -1143,10 +1099,9 @@ def evidence_file(ctx: AuthContext, receipt_id: uuid.UUID, evidence_id: uuid.UUI
     evidence = db.session.get(ReceiptEvidence, evidence_id)
     if evidence is None or evidence.receipt_id != receipt.id:
         raise NotFoundError(EVIDENCE_NOT_FOUND)
-    root = _upload_root().resolve()
-    path = (root / evidence.stored_name).resolve()
-    if path.parent != root or not path.is_file():
-        raise NotFoundError("El archivo de la evidencia no está disponible.")
+    path = uploads.stored_file_path(
+        UPLOAD_AREA, evidence.stored_name, "El archivo de la evidencia no está disponible."
+    )
     return EvidenceFile(path=path, file_name=evidence.file_name, content_type=evidence.content_type)
 
 

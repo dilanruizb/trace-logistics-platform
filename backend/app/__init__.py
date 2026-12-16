@@ -70,12 +70,15 @@ def create_app(config_name: str | None = None) -> Flask:
 
 def _register_blueprints(api) -> None:
     from app.core.health import blp as health_blp
+    from app.modules.approvals.routes import approvals_blp, decisions_blp, policies_blp
     from app.modules.auth.routes import blp as auth_blp
     from app.modules.categories.routes import blp as categories_blp
     from app.modules.customers.routes import blp as customers_blp
     from app.modules.inventory.routes import blp as inventory_blp
     from app.modules.lots.routes import blp as lots_blp
     from app.modules.lots.routes import serials_blp
+    from app.modules.orders.routes import availability_blp, orders_blp, requests_blp
+    from app.modules.picking.routes import differences_blp, order_picking_blp, picking_blp
     from app.modules.products.routes import blp as products_blp
     from app.modules.products.routes import identifiers_blp
     from app.modules.receipts.routes import discrepancies_blp, receipt_orders_blp, receipts_blp
@@ -102,3 +105,12 @@ def _register_blueprints(api) -> None:
     api.register_blueprint(receipts_blp, url_prefix="/api/v1/receipts")
     api.register_blueprint(discrepancies_blp, url_prefix="/api/v1/discrepancies")
     api.register_blueprint(inventory_blp, url_prefix="/api/v1/inventory")
+    api.register_blueprint(requests_blp, url_prefix="/api/v1/requests")
+    api.register_blueprint(decisions_blp, url_prefix="/api/v1/requests")
+    api.register_blueprint(approvals_blp, url_prefix="/api/v1/approvals")
+    api.register_blueprint(policies_blp, url_prefix="/api/v1/approval-policies")
+    api.register_blueprint(availability_blp, url_prefix="/api/v1/availability")
+    api.register_blueprint(orders_blp, url_prefix="/api/v1/orders")
+    api.register_blueprint(order_picking_blp, url_prefix="/api/v1/orders")
+    api.register_blueprint(picking_blp, url_prefix="/api/v1/picking-orders")
+    api.register_blueprint(differences_blp, url_prefix="/api/v1/picking-differences")

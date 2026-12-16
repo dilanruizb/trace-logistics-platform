@@ -32,6 +32,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from dataclasses import replace as dataclass_replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -129,6 +130,12 @@ for _constraint in (
     register_constraint_error(
         _constraint, 409, "serial_in_stock", "La serie ya tiene existencia en el depósito."
     )
+register_constraint_error(
+    "uq_inventory_reservation_allocations_balance",
+    409,
+    "concurrency_conflict",
+    "La reserva cambió por otra operación. Reintente.",
+)
 register_constraint_error(
     "uq_inventory_movements_single_reversal", 409, "movement_already_reversed", ALREADY_REVERSED
 )
@@ -615,6 +622,74 @@ def check_consistency() -> list[dict[str, Any]]:
                 "balance_id": str(balance_id),
                 "balance_reserved": fmt(Decimal(reserved)),
                 "active_allocations": fmt(Decimal(total)),
+            }
+        )
+
+    # Every ACTIVE reservation holds exactly its quantity in allocations (also after picking moves
+    # part of it to a dispatch location).
+    r = InventoryReservation
+    per_reservation = (
+        sa.select(
+            InventoryReservationAllocation.reservation_id,
+            sa.func.sum(InventoryReservationAllocation.quantity).label("total"),
+        )
+        .group_by(InventoryReservationAllocation.reservation_id)
+        .subquery("per_reservation")
+    )
+    reservation_rows = db.session.execute(
+        sa.select(r.id, r.number, r.quantity, sa.func.coalesce(per_reservation.c.total, 0))
+        .select_from(r)
+        .outerjoin(per_reservation, per_reservation.c.reservation_id == r.id)
+        .where(r.status == "ACTIVE", r.quantity != sa.func.coalesce(per_reservation.c.total, 0))
+    ).all()
+    for reservation_id, number, quantity, total in reservation_rows:
+        differences.append(
+            {
+                "kind": "reservation",
+                "reservation_id": str(reservation_id),
+                "number": number,
+                "reservation_quantity": fmt(Decimal(quantity)),
+                "allocations": fmt(Decimal(total)),
+            }
+        )
+
+    # Order lines (Etapa 5): the line's reservation is ACTIVE and references the line, and every
+    # ACTIVE order-line reservation is the one of its line.
+    from app.modules.orders.models import OrderLine
+
+    line_rows = db.session.execute(
+        sa.select(OrderLine.id, r.id, r.status, r.reference_type, r.reference_id)
+        .join(r, r.id == OrderLine.reservation_id)
+        .where(
+            sa.or_(
+                r.status != "ACTIVE",
+                r.reference_type != ORDER_LINE_REFERENCE,
+                r.reference_id != sa.cast(OrderLine.id, sa.String),
+            )
+        )
+    ).all()
+    for line_id, reservation_id, status, _, _ in line_rows:
+        differences.append(
+            {
+                "kind": "order_line_reservation",
+                "order_line_id": str(line_id),
+                "reservation_id": str(reservation_id),
+                "reservation_status": status,
+            }
+        )
+    orphan_rows = db.session.execute(
+        sa.select(r.id, r.reference_id).where(
+            r.status == "ACTIVE",
+            r.reference_type == ORDER_LINE_REFERENCE,
+            ~sa.exists().where(OrderLine.reservation_id == r.id),
+        )
+    ).all()
+    for reservation_id, reference_id in orphan_rows:
+        differences.append(
+            {
+                "kind": "orphan_order_reservation",
+                "reservation_id": str(reservation_id),
+                "order_line_id": reference_id,
             }
         )
     return differences
@@ -1510,6 +1585,9 @@ def create_reservation(ctx: AuthContext, data: dict[str, Any]) -> InventoryReser
             )
 
     reference_type, reference_id = data["reference_type"], data["reference_id"]
+    if reference_type in MANAGED_REFERENCE_TYPES:
+        message = "Ese tipo de referencia lo gestionan los pedidos: no se reserva manualmente."
+        raise ValidationError(message, details=field_error("reference_type", message))
     duplicate = db.session.scalar(
         sa.select(InventoryReservation.id).where(
             InventoryReservation.status == "ACTIVE",
@@ -1543,58 +1621,8 @@ def create_reservation(ctx: AuthContext, data: dict[str, Any]) -> InventoryReser
     # Insert first: a concurrent duplicate waits on the unique index and fails with 409.
     db.session.flush()
 
-    b = InventoryBalance
-    condition = sa.and_(
-        b.customer_id == product.customer_id,
-        b.product_id == product.id,
-        b.warehouse_id == warehouse.id,
-        b.stock_status == "AVAILABLE",
-        b.quantity > b.reserved_quantity,
-    )
-    if lot_id is not None:
-        condition = sa.and_(condition, b.lot_id == lot_id)
-    # Share-lock the candidate locations (stable order) before the balances: the outbound blocking
-    # flag read below cannot change until commit (a concurrent PATCH waits, or we wait for it).
-    locations = warehouses.lock_outbound_locations(
-        db.session.scalars(sa.select(b.location_id).where(condition).distinct())
-    )
-    candidates = list(
-        db.session.scalars(
-            sa.select(b)
-            .where(condition)
-            .order_by(b.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    )
-    # Rows that appeared in other locations meanwhile: lock those locations too.
-    missing = {bal.location_id for bal in candidates} - set(locations)
-    if missing:
-        locations.update(warehouses.lock_outbound_locations(missing))
-    today = _today()
-
-    def eligible(balance: InventoryBalance) -> bool:
-        if balance.lot_id is None:
-            return True
-        lot = balance.lot
-        return lot.status == "ACTIVE" and (lot.expires_on is None or lot.expires_on >= today)
-
-    candidates = [balance for balance in candidates if eligible(balance)]
-    blocked_total = sum(
-        (
-            bal.quantity - bal.reserved_quantity
-            for bal in candidates
-            if locations[bal.location_id].outbound_blocked
-        ),
-        ZERO,
-    )
-    candidates = [bal for bal in candidates if not locations[bal.location_id].outbound_blocked]
-    candidates.sort(
-        key=lambda balance: (
-            balance.lot.expires_on if balance.lot and balance.lot.expires_on else date.max,
-            balance.created_at,
-            str(balance.id),
-        )
+    candidates, blocked_total = _lock_fefo_candidates(
+        product.customer_id, product.id, warehouse.id, lot_id
     )
     free_total = sum((bal.quantity - bal.reserved_quantity for bal in candidates), ZERO)
     if free_total < quantity:
@@ -1608,28 +1636,7 @@ def create_reservation(ctx: AuthContext, data: dict[str, Any]) -> InventoryReser
                 "outbound_blocked": fmt(blocked_total),
             },
         )
-    remaining = quantity
-    for balance in candidates:
-        if remaining <= 0:
-            break
-        take = min(balance.quantity - balance.reserved_quantity, remaining)
-        if take <= 0:
-            continue
-        balance.reserved_quantity = balance.reserved_quantity + take
-        db.session.add(
-            InventoryReservationAllocation(
-                id=uuid.uuid4(),
-                reservation_id=reservation.id,
-                customer_id=reservation.customer_id,
-                balance_id=balance.id,
-                location_id=balance.location_id,
-                lot_id=balance.lot_id,
-                serial_id=balance.serial_id,
-                quantity=take,
-                created_at=sa.func.clock_timestamp(),  # keeps the FEFO order
-            )
-        )
-        remaining -= take
+    _allocate_fefo(reservation, candidates, quantity)
     db.session.flush()
     reservation_id, number = reservation.id, reservation.number
     db.session.commit()
@@ -1662,6 +1669,11 @@ def _lock_active_reservation(ctx: AuthContext, reservation_id: uuid.UUID) -> Inv
     _scope_permission_error(ctx, RESERVE, reservation.customer_id)
     if reservation.status != "ACTIVE":
         raise ConflictError("La reserva no está activa.", code="reservation_not_active")
+    if reservation.reference_type in MANAGED_REFERENCE_TYPES:
+        raise ConflictError(
+            "La reserva pertenece a un pedido: se libera o consume desde el pedido.",
+            code="reservation_managed_by_order",
+        )
     return reservation
 
 
@@ -1669,25 +1681,7 @@ def release_reservation(
     ctx: AuthContext, reservation_id: uuid.UUID, data: dict[str, Any]
 ) -> InventoryReservation:
     reservation = _lock_active_reservation(ctx, reservation_id)
-    balance_ids = sorted({a.balance_id for a in reservation.allocations}, key=str)
-    balances = {
-        balance.id: balance
-        for balance in db.session.scalars(
-            sa.select(InventoryBalance)
-            .where(InventoryBalance.id.in_(balance_ids))
-            .order_by(InventoryBalance.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    }
-    for allocation in reservation.allocations:
-        balance = balances[allocation.balance_id]
-        balance.reserved_quantity = balance.reserved_quantity - allocation.quantity
-    reservation.status = "RELEASED"
-    reservation.released_at = sa.func.now()
-    reservation.release_reason = data.get("reason")
-    reservation.updated_by_id = ctx.user_id
-    db.session.flush()
+    release_reservation_records(reservation, ctx.user_id, data.get("reason"))
     number, customer_id = reservation.number, reservation.customer_id
     db.session.commit()
     EventStore.record(
@@ -1738,6 +1732,419 @@ def consume_reservation(
         {"reservation_id": reservation_id, "number": reservation.number},
     )
     return get_reservation(ctx, reservation_id)
+
+
+# =========================================================================== reservation engine
+# Shared by manual reservations (Etapa 4) and order reservations (Etapa 5, ``order_line``).
+ORDER_LINE_REFERENCE = "order_line"
+# Reservations of these reference types are owned by their document: the generic endpoints do not
+# create, release or consume them.
+MANAGED_REFERENCE_TYPES = (ORDER_LINE_REFERENCE,)
+# Order reservations never take stock sitting in a dispatch staging area: what is there was
+# already picked (it stays reserved for its order) or is waiting to be put away.
+ORDER_EXCLUDED_PURPOSES = ("DISPATCH",)
+
+
+def lot_is_eligible(lot: Lot | None, today: date) -> bool:
+    """Stock of a lot can be reserved only while the lot is ACTIVE and not expired."""
+    if lot is None:
+        return True
+    return lot.status == "ACTIVE" and (lot.expires_on is None or lot.expires_on >= today)
+
+
+def _fefo_order(balance: InventoryBalance) -> tuple[Any, ...]:
+    return (
+        balance.lot.expires_on if balance.lot and balance.lot.expires_on else date.max,
+        balance.created_at,
+        str(balance.id),
+    )
+
+
+def _free_condition(
+    customer_id: uuid.UUID, product_id: uuid.UUID, warehouse_id: uuid.UUID, lot_id: uuid.UUID | None
+) -> Any:
+    b = InventoryBalance
+    condition = sa.and_(
+        b.customer_id == customer_id,
+        b.product_id == product_id,
+        b.warehouse_id == warehouse_id,
+        b.stock_status == "AVAILABLE",
+        b.quantity > b.reserved_quantity,
+    )
+    if lot_id is not None:
+        condition = sa.and_(condition, b.lot_id == lot_id)
+    return condition
+
+
+def _lock_fefo_candidates(
+    customer_id: uuid.UUID,
+    product_id: uuid.UUID,
+    warehouse_id: uuid.UUID,
+    lot_id: uuid.UUID | None,
+    *,
+    excluded_purposes: tuple[str, ...] = (),
+) -> tuple[list[InventoryBalance], Decimal]:
+    """Lock and return the AVAILABLE balances with free stock that can be reserved, in FEFO order,
+    and the free quantity skipped because its location is blocked for outbound.
+
+    Locks: the candidate locations ``FOR SHARE`` (stable order) and then the balances ``FOR
+    UPDATE`` ordered by id, so the ``outbound_blocked`` flag cannot change until commit and two
+    reservations never take the same free stock. Lots must be ACTIVE and not expired."""
+    b = InventoryBalance
+    condition = _free_condition(customer_id, product_id, warehouse_id, lot_id)
+    if excluded_purposes:
+        condition = sa.and_(
+            condition,
+            b.location_id.not_in(
+                sa.select(Location.id).where(Location.special_purpose.in_(excluded_purposes))
+            ),
+        )
+    locations = warehouses.lock_outbound_locations(
+        db.session.scalars(sa.select(b.location_id).where(condition).distinct())
+    )
+    candidates = list(
+        db.session.scalars(
+            sa.select(b)
+            .where(condition)
+            .order_by(b.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    # Rows that appeared in other locations meanwhile: lock those locations too.
+    missing = {bal.location_id for bal in candidates} - set(locations)
+    if missing:
+        locations.update(warehouses.lock_outbound_locations(missing))
+    today = _today()
+    candidates = [bal for bal in candidates if lot_is_eligible(bal.lot, today)]
+    blocked_total = sum(
+        (
+            bal.quantity - bal.reserved_quantity
+            for bal in candidates
+            if locations[bal.location_id].outbound_blocked
+        ),
+        ZERO,
+    )
+    candidates = [
+        bal
+        for bal in candidates
+        if not locations[bal.location_id].outbound_blocked
+        and locations[bal.location_id].special_purpose not in excluded_purposes
+    ]
+    candidates.sort(key=_fefo_order)
+    return candidates, blocked_total
+
+
+def _allocate_fefo(
+    reservation: InventoryReservation, candidates: list[InventoryBalance], quantity: Decimal
+) -> Decimal:
+    """Reserve up to ``quantity`` on the (locked, FEFO-ordered) candidates. An allocation of the
+    reservation on the same balance is extended (one allocation per balance). Returns the reserved
+    quantity (the caller sets ``reservation.quantity``)."""
+    existing = {allocation.balance_id: allocation for allocation in reservation.allocations}
+    remaining = quantity
+    for balance in candidates:
+        if remaining <= 0:
+            break
+        take = min(balance.quantity - balance.reserved_quantity, remaining)
+        if take <= 0:
+            continue
+        balance.reserved_quantity = balance.reserved_quantity + take
+        allocation = existing.get(balance.id)
+        if allocation is not None:
+            allocation.quantity = allocation.quantity + take
+        else:
+            allocation = InventoryReservationAllocation(
+                id=uuid.uuid4(),
+                reservation_id=reservation.id,
+                customer_id=reservation.customer_id,
+                balance_id=balance.id,
+                location_id=balance.location_id,
+                lot_id=balance.lot_id,
+                serial_id=balance.serial_id,
+                quantity=take,
+                created_at=sa.func.clock_timestamp(),  # keeps the FEFO order
+            )
+            db.session.add(allocation)
+            existing[balance.id] = allocation
+        remaining -= take
+    db.session.flush()
+    # Allocations were added to the session, not to the collection: reload it on next access.
+    db.session.expire(reservation, ["allocations"])
+    return quantity - remaining
+
+
+def reserve_up_to(
+    user_id: uuid.UUID,
+    *,
+    customer_id: uuid.UUID,
+    product_id: uuid.UUID,
+    warehouse_id: uuid.UUID,
+    lot_id: uuid.UUID | None,
+    quantity: Decimal,
+    reference_type: str,
+    reference_id: str,
+    reservation: InventoryReservation | None = None,
+    notes: str | None = None,
+) -> tuple[InventoryReservation | None, Decimal]:
+    """Reserve **as much as possible** up to ``quantity`` (partial reservations allowed, unlike
+    ``create_reservation``). With ``reservation`` (ACTIVE, locked ``FOR UPDATE`` by the caller)
+    the same reservation is extended; otherwise a new ACTIVE one is inserted only if something
+    can be reserved. Same FEFO rules and lock order as ``create_reservation`` (locations FOR
+    SHARE, then balances FOR UPDATE); stock in outbound-blocked locations, expired / non-active
+    lots and dispatch staging areas is skipped. The caller owns the transaction.
+
+    Returns ``(reservation or None, reserved quantity)``."""
+    if quantity <= 0:
+        return reservation, ZERO
+    if reservation is not None and reservation.status != "ACTIVE":
+        raise ConflictError("La reserva no está activa.", code="reservation_not_active")
+    candidates, _ = _lock_fefo_candidates(
+        customer_id,
+        product_id,
+        warehouse_id,
+        lot_id,
+        excluded_purposes=ORDER_EXCLUDED_PURPOSES,
+    )
+    free_total = sum((bal.quantity - bal.reserved_quantity for bal in candidates), ZERO)
+    take = min(free_total, quantity)
+    if take <= 0:
+        return reservation, ZERO
+    if reservation is None:
+        reservation = InventoryReservation(
+            id=uuid.uuid4(),
+            customer_id=customer_id,
+            product_id=product_id,
+            warehouse_id=warehouse_id,
+            lot_id=lot_id,
+            quantity=take,
+            status="ACTIVE",
+            reference_type=reference_type,
+            reference_id=reference_id,
+            notes=notes,
+            created_by_id=user_id,
+            updated_by_id=user_id,
+        )
+        db.session.add(reservation)
+        db.session.flush()
+    else:
+        reservation.quantity = reservation.quantity + take
+        reservation.updated_by_id = user_id
+    reserved = _allocate_fefo(reservation, candidates, take)
+    return reservation, reserved
+
+
+def _lock_balances_by_id(ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, InventoryBalance]:
+    ordered = sorted(set(ids), key=str)
+    if not ordered:
+        return {}
+    return {
+        balance.id: balance
+        for balance in db.session.scalars(
+            sa.select(InventoryBalance)
+            .where(InventoryBalance.id.in_(ordered))
+            .order_by(InventoryBalance.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    }
+
+
+def release_reservation_records(
+    reservation: InventoryReservation, user_id: uuid.UUID, reason: str | None
+) -> None:
+    """Release an ACTIVE reservation (locked by the caller): every allocation gives its quantity
+    back to its balance (locked FOR UPDATE ordered by id). The caller owns the transaction."""
+    balances = _lock_balances_by_id(a.balance_id for a in reservation.allocations)
+    for allocation in reservation.allocations:
+        balance = balances[allocation.balance_id]
+        balance.reserved_quantity = balance.reserved_quantity - allocation.quantity
+    reservation.status = "RELEASED"
+    reservation.released_at = sa.func.now()
+    reservation.release_reason = reason
+    reservation.updated_by_id = user_id
+    db.session.flush()
+
+
+def settle_pick(
+    user_id: uuid.UUID,
+    *,
+    reservation: InventoryReservation,
+    allocation: InventoryReservationAllocation,
+    picked: Decimal,
+    short: Decimal,
+    staging: Location,
+    short_reason: str | None,
+    reference_type: str,
+    reference_id: str,
+    reference_number: str,
+) -> list[InventoryMovement]:
+    """Settle a picking line on one reservation allocation (all locked by the caller; the staging
+    location already validated as an ingress and the origin checked for outbound).
+
+    - ``picked``: RELOCATION from the allocation balance to ``staging`` (AVAILABLE) **with its
+      reservation**: reserved is consumed at the origin and added at the destination, and the
+      quantity moves to the reservation allocation on the destination balance (merged if any).
+    - ``short``: released from the reservation and moved AVAILABLE -> BLOCKED at the origin
+      (STATUS_CHANGE) so it is not reserved again until reviewed.
+
+    Movements and balances in the caller's transaction. The reservation becomes RELEASED if
+    nothing is left in it. Returns the movements."""
+    if picked < 0 or short < 0 or picked + short <= 0 or picked + short > allocation.quantity:
+        raise ConflictError(
+            "La asignación de la reserva cambió: vuelva a cargar la preparación.",
+            code="concurrency_conflict",
+        )
+    if picked > 0 and staging.id == allocation.location_id:
+        raise ConflictError(
+            "La mercadería ya está en la ubicación de despacho.", code="picking_mismatch"
+        )
+    # Key columns never change: read without lock, ``post_moves`` locks every balance by id.
+    source_balance = db.session.get(InventoryBalance, allocation.balance_id)
+    source = key_of_balance(source_balance)
+    common = {
+        "customer_id": reservation.customer_id,
+        "product_id": reservation.product_id,
+        "lot_id": source_balance.lot_id,
+        "serial_id": source_balance.serial_id,
+        "reference_type": reference_type,
+        "reference_id": reference_id,
+        "reference_number": reference_number,
+    }
+    target: StockKey | None = None
+    moves = []
+    if picked > 0:
+        target = StockKey(
+            customer_id=source.customer_id,
+            product_id=source.product_id,
+            location_id=staging.id,
+            lot_id=source.lot_id,
+            serial_id=source.serial_id,
+            stock_status="AVAILABLE",
+            warehouse_id=staging.warehouse_id,
+        )
+        moves.append(
+            StockMove(
+                movement_type="RELOCATION",
+                quantity=picked,
+                source=source,
+                target=target,
+                reason="Preparación de pedido",
+                consume_reserved=picked,
+                **common,
+            )
+        )
+    if short > 0:
+        moves.append(
+            StockMove(
+                movement_type="STATUS_CHANGE",
+                quantity=short,
+                source=source,
+                target=dataclass_replace(source, stock_status="BLOCKED"),
+                reason=short_reason,
+                consume_reserved=short,
+                **common,
+            )
+        )
+    movements = post_moves(user_id, moves)
+
+    allocation.quantity = allocation.quantity - picked - short
+    if allocation.quantity <= 0:
+        db.session.delete(allocation)
+    if target is not None:
+        destination = lock_balances([target])[target]
+        destination.reserved_quantity = destination.reserved_quantity + picked
+        merged = db.session.scalar(
+            sa.select(InventoryReservationAllocation).where(
+                InventoryReservationAllocation.reservation_id == reservation.id,
+                InventoryReservationAllocation.balance_id == destination.id,
+            )
+        )
+        if merged is not None:
+            merged.quantity = merged.quantity + picked
+        else:
+            db.session.add(
+                InventoryReservationAllocation(
+                    id=uuid.uuid4(),
+                    reservation_id=reservation.id,
+                    customer_id=reservation.customer_id,
+                    balance_id=destination.id,
+                    location_id=destination.location_id,
+                    lot_id=destination.lot_id,
+                    serial_id=destination.serial_id,
+                    quantity=picked,
+                    created_at=sa.func.clock_timestamp(),
+                )
+            )
+    if short > 0:
+        reservation.quantity = reservation.quantity - short
+        if reservation.quantity <= 0:
+            # Nothing left: keep the last positive quantity (CHECK quantity > 0) and release it.
+            reservation.quantity = short
+            reservation.status = "RELEASED"
+            reservation.released_at = sa.func.now()
+            reservation.release_reason = short_reason
+    reservation.updated_by_id = user_id
+    db.session.flush()
+    db.session.expire(reservation, ["allocations"])
+    return movements
+
+
+@dataclass
+class ProductAvailability:
+    product_id: uuid.UUID
+    available: Decimal = ZERO
+    excluded_outbound_blocked: Decimal = ZERO
+    excluded_expired: Decimal = ZERO
+    excluded_not_active_lot: Decimal = ZERO
+    excluded_dispatch_staging: Decimal = ZERO
+    lots: dict[uuid.UUID, Decimal] = field(default_factory=dict)
+
+
+def availability(
+    customer_id: uuid.UUID,
+    warehouse_id: uuid.UUID,
+    product_ids: list[uuid.UUID] | None,
+    lot_id: uuid.UUID | None = None,
+) -> dict[uuid.UUID, ProductAvailability]:
+    """Free AVAILABLE stock that an order reservation would take (read-only, no locks), with the
+    excluded quantities by reason. Same rules as ``reserve_up_to``."""
+    b = InventoryBalance
+    stmt = (
+        sa.select(b, Location)
+        .join(Location, Location.id == b.location_id)
+        .where(
+            b.customer_id == customer_id,
+            b.warehouse_id == warehouse_id,
+            b.stock_status == "AVAILABLE",
+            b.quantity > b.reserved_quantity,
+        )
+    )
+    if product_ids is not None:
+        stmt = stmt.where(b.product_id.in_(product_ids))
+    if lot_id is not None:
+        stmt = stmt.where(b.lot_id == lot_id)
+    result: dict[uuid.UUID, ProductAvailability] = {}
+    for pid in product_ids or []:
+        result[pid] = ProductAvailability(pid)
+    today = _today()
+    for balance, location in db.session.execute(stmt).all():
+        entry = result.setdefault(balance.product_id, ProductAvailability(balance.product_id))
+        free = balance.quantity - balance.reserved_quantity
+        lot = balance.lot
+        if lot is not None and lot.status != "ACTIVE":
+            entry.excluded_not_active_lot += free
+        elif lot is not None and lot.expires_on is not None and lot.expires_on < today:
+            entry.excluded_expired += free
+        elif location.outbound_blocked:
+            entry.excluded_outbound_blocked += free
+        elif location.special_purpose in ORDER_EXCLUDED_PURPOSES:
+            entry.excluded_dispatch_staging += free
+        else:
+            entry.available += free
+            if lot is not None:
+                entry.lots[lot.id] = entry.lots.get(lot.id, ZERO) + free
+    return result
 
 
 # =========================================================================== product ownership

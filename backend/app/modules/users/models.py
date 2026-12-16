@@ -43,7 +43,7 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
         sa.DateTime(timezone=True), nullable=True
     )
 
-    customer: Mapped[Customer | None] = relationship()
+    customer: Mapped[Customer | None] = relationship(foreign_keys=[customer_id])
     role_assignments: Mapped[list[UserRole]] = relationship(
         back_populates="user",
         foreign_keys="UserRole.user_id",
@@ -147,7 +147,7 @@ class UserRole(CreatedAtMixin, db.Model):
 
     user: Mapped[User] = relationship(back_populates="role_assignments", foreign_keys=[user_id])
     role: Mapped[Role] = relationship()
-    customer: Mapped[Customer | None] = relationship()
+    customer: Mapped[Customer | None] = relationship(foreign_keys=[customer_id])
     assigned_by: Mapped[User | None] = relationship(foreign_keys=[assigned_by_id])
 
     def __repr__(self) -> str:

@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, declared_attr, mapped_column, relationship
 
 
 class UUIDPrimaryKeyMixin:
@@ -39,3 +40,37 @@ class TimestampMixin(CreatedAtMixin):
         onupdate=sa.func.now(),
         sort_order=101,
     )
+
+
+class AuditUserMixin:
+    """``created_by_id`` / ``updated_by_id``: users that created and last modified the row.
+
+    ``ON DELETE SET NULL`` (users are deactivated, not deleted, but the audit trail must never block
+    a deletion of a user). The full history lives in the event store.
+    """
+
+    @declared_attr
+    def created_by_id(cls) -> Mapped[uuid.UUID | None]:
+        return mapped_column(
+            sa.Uuid,
+            sa.ForeignKey("users.id", ondelete="SET NULL", use_alter=True),
+            nullable=True,
+            sort_order=102,
+        )
+
+    @declared_attr
+    def updated_by_id(cls) -> Mapped[uuid.UUID | None]:
+        return mapped_column(
+            sa.Uuid,
+            sa.ForeignKey("users.id", ondelete="SET NULL", use_alter=True),
+            nullable=True,
+            sort_order=103,
+        )
+
+    @declared_attr
+    def created_by(cls) -> Mapped[Any]:
+        return relationship("User", foreign_keys=[cls.created_by_id], lazy="selectin")  # type: ignore[list-item]
+
+    @declared_attr
+    def updated_by(cls) -> Mapped[Any]:
+        return relationship("User", foreign_keys=[cls.updated_by_id], lazy="selectin")  # type: ignore[list-item]

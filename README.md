@@ -4,7 +4,8 @@ Plataforma web multicliente para recepción, almacenamiento, inventario, pedidos
 incidencias, aprobaciones, auditoría y reportes. Monolito modular: Flask + PostgreSQL + MongoDB en el
 backend y React + TypeScript en el frontend.
 
-> Estado: **Etapa 1 — infraestructura inicial.** Todavía no hay módulos de negocio implementados.
+> Estado: **Etapa 2 — fundamentos.** Autenticación JWT (access corto + refresh rotativo en cookie HttpOnly con CSRF),
+> usuarios, roles y permisos configurables, aislamiento por cliente comercial y frontend conectado a la API real.
 
 ## Requisitos
 
@@ -17,7 +18,13 @@ backend y React + TypeScript en el frontend.
 cp .env.example .env          # reemplazar TODOS los valores "change-me"
 docker compose up -d --build  # postgres, mongo, backend, frontend
 docker compose exec backend flask db upgrade
+docker compose exec backend flask mongo init-indexes
+docker compose exec backend flask seed demo          # solo dev: clientes y usuarios de demo
+docker compose exec backend flask users create-admin --email admin@empresa.com   # primer admin real
 ```
+
+Usuarios de demo (contraseña `SEED_DEMO_PASSWORD`, por defecto `Trace-Demo-2026!`, bloqueado en producción):
+`admin@`, `supervisor@`, `operador@` (solo Distribuidora Andina), `auditor@`, `cliente.andina@` y `cliente.plata@` `trace.local`.
 
 | Servicio | URL |
 |---|---|

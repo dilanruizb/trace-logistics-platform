@@ -4,13 +4,12 @@ Plataforma web multicliente para recepción, almacenamiento, inventario, pedidos
 incidencias, aprobaciones, auditoría y reportes. Monolito modular: Flask + PostgreSQL + MongoDB en el
 backend y React + TypeScript en el frontend.
 
-> Estado: **Etapa 4 — depósitos, recepciones e inventario.** Sobre el catálogo de la Etapa 3: depósitos con
-> ubicaciones jerárquicas y especiales (capacidad, bloqueo, dedicación a cliente), órdenes de recepción y recepciones
-> parciales con sobrantes, faltantes, dañados y discrepancias retenidas, evidencias validadas, saldos por estado
-> (disponible, reservado, bloqueado, en inspección, en tránsito), movimientos inmutables con reversión compensatoria,
-> transferencias entre depósitos y reservas FEFO seguras ante concurrencia. `flask inventory check` verifica que los
-> saldos coincidan con los movimientos.
-> Contratos: [Etapa 3](docs/etapa3-catalogo-contrato.md) · [Etapa 4](docs/etapa4-inventario-contrato.md).
+> Estado: **Etapa 5 — solicitudes, aprobaciones, pedidos y picking.** Sobre el inventario de la Etapa 4: solicitudes
+> de despacho, retiro e ingreso (con adjuntos y versiones), políticas de aprobación configurables con segregación de
+> funciones, pedidos con reservas parciales y faltantes, disponibilidad FEFO, órdenes de preparación con diferencias
+> que bloquean la existencia no encontrada, historial inmutable del pedido y verificación de listo para despacho.
+> Contratos: [Etapa 3](docs/etapa3-catalogo-contrato.md) · [Etapa 4](docs/etapa4-inventario-contrato.md) ·
+> [Etapa 5](docs/etapa5-pedidos-contrato.md).
 
 ## Requisitos
 

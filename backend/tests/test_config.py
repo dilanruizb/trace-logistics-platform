@@ -13,6 +13,9 @@ def prod_env(monkeypatch):
     monkeypatch.setenv("JWT_SECRET_KEY", STRONG + "jwt")
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@localhost:5432/trace")
     monkeypatch.setenv("MONGO_URI", "mongodb://u:p@localhost:27017/?authSource=admin")
+    monkeypatch.setenv("CORS_ORIGINS", "https://trace.example.com")
+    monkeypatch.delenv("JWT_COOKIE_SECURE", raising=False)
+    monkeypatch.delenv("API_DOCS_ENABLED", raising=False)
     return monkeypatch
 
 
@@ -91,3 +94,26 @@ def test_cors_origins_parsed_from_comma_list(monkeypatch):
 def test_invalid_app_env_raises():
     with pytest.raises(RuntimeError, match="APP_ENV"):
         get_config("staging")
+
+
+@pytest.mark.parametrize(
+    ("env", "value", "fragment"),
+    [
+        ("JWT_COOKIE_SECURE", "false", "JWT_COOKIE_SECURE"),
+        ("CORS_ORIGINS", "*", "CORS_ORIGINS"),
+        ("CORS_ORIGINS", "http://trace.example.com", "CORS_ORIGINS"),
+        ("JWT_SECRET_KEY", STRONG, "distinto de SECRET_KEY"),
+    ],
+)
+def test_production_rejects_insecure_cookie_cors_and_shared_secrets(prod_env, env, value, fragment):
+    prod_env.setenv(env, value)
+    with pytest.raises(RuntimeError, match=fragment):
+        get_config("production")
+
+
+def test_production_hides_swagger_ui_and_sql_parameters(prod_env):
+    config = get_config("production")
+    assert config.OPENAPI_SWAGGER_UI_PATH is None
+    assert config.SQLALCHEMY_ENGINE_OPTIONS["hide_parameters"] is True
+    prod_env.setenv("API_DOCS_ENABLED", "true")
+    assert get_config("production").OPENAPI_SWAGGER_UI_PATH == "/swagger"

@@ -1,14 +1,41 @@
 """Shared pytest fixtures.
 
-Requires TEST_DATABASE_URL (PostgreSQL) and MONGO_URI to point at reachable services
-(``docker compose exec backend pytest`` sets them via compose.yaml).
+Requires TEST_DATABASE_URL (PostgreSQL, with migrations applied: ``APP_ENV=testing flask db
+upgrade``) and MONGO_URI to point at reachable services (``docker compose exec backend pytest``
+sets them via compose.yaml).
+
+Database fixtures never hold an application context while the test runs: each test-client
+request gets its own app context (and SQLAlchemy session), like in production. Use
+``with app.app_context():`` explicitly for direct database access in a test.
 """
+
+from __future__ import annotations
 
 import os
 
 import pytest
+import sqlalchemy as sa
 
 from app import create_app
+from app.extensions import db, mongo
+
+DEMO_PASSWORD = "Trace-Demo-2026!"
+
+# Tables with per-test data (reference data -- permissions, system roles -- is preserved).
+TRANSACTIONAL_TABLES = (
+    "auth_login_attempts",
+    "auth_refresh_tokens",
+    "auth_sessions",
+    "user_roles",
+    "users",
+    "customers",
+)
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "migrations: runs Alembic against a temporary database (slower)"
+    )
 
 
 @pytest.fixture
@@ -22,3 +49,149 @@ def app():
 @pytest.fixture
 def client(app):
     return app.test_client()
+
+
+def _assert_test_targets(app) -> None:
+    db_name = db.engine.url.database or ""
+    mongo_name = app.config["MONGO_DB"]
+    if not db_name.endswith("_test") or not mongo_name.endswith("_test"):
+        pytest.fail(f"Refusing to wipe non-test databases ({db_name!r}, {mongo_name!r}).")
+
+
+@pytest.fixture(scope="session")
+def _reference_snapshot():
+    """System roles and their permissions as created by the migration."""
+    app = create_app("testing")
+    with app.app_context():
+        _assert_test_targets(app)
+        roles = db.session.execute(
+            sa.text(
+                "SELECT id, name, description, is_active FROM roles "
+                "WHERE is_system_role ORDER BY id"
+            )
+        ).all()
+        if not roles:
+            pytest.fail("Reference data missing: run `APP_ENV=testing flask db upgrade`.")
+        role_permissions = db.session.execute(
+            sa.text(
+                "SELECT rp.role_id, rp.permission_id FROM role_permissions rp "
+                "JOIN roles r ON r.id = rp.role_id WHERE r.is_system_role"
+            )
+        ).all()
+        db.session.remove()
+    return {"roles": roles, "role_permissions": role_permissions}
+
+
+def _reset_state(app, snapshot) -> None:
+    with app.app_context():
+        _assert_test_targets(app)
+        db.session.execute(
+            sa.text(f"TRUNCATE {', '.join(TRANSACTIONAL_TABLES)} RESTART IDENTITY CASCADE")
+        )
+        db.session.execute(sa.text("DELETE FROM roles WHERE NOT is_system_role"))
+        for role in snapshot["roles"]:
+            db.session.execute(
+                sa.text("UPDATE roles SET description = :d, is_active = :a WHERE id = :id"),
+                {"d": role.description, "a": role.is_active, "id": role.id},
+            )
+        db.session.execute(sa.text("DELETE FROM role_permissions"))
+        if snapshot["role_permissions"]:
+            db.session.execute(
+                sa.text("INSERT INTO role_permissions (role_id, permission_id) VALUES (:r, :p)"),
+                [{"r": r, "p": p} for r, p in snapshot["role_permissions"]],
+            )
+        db.session.commit()
+        for name in mongo.db.list_collection_names():
+            mongo.db.drop_collection(name)
+        db.session.remove()
+
+
+@pytest.fixture
+def clean_db(app, _reference_snapshot):
+    """Empty transactional tables and Mongo test database before (and after) the test."""
+    _reset_state(app, _reference_snapshot)
+    yield
+    _reset_state(app, _reference_snapshot)
+
+
+@pytest.fixture
+def demo_data(app, clean_db):
+    """Demo seed (customers, users, roles) on a clean database. Returns ids by key."""
+    from app.modules.customers.models import Customer
+    from app.modules.users.models import User
+    from app.seeds import seed_demo
+
+    with app.app_context():
+        seed_demo(DEMO_PASSWORD)
+        users = {u.email: u.id for u in db.session.scalars(sa.select(User))}
+        customers = {c.tax_identifier: c.id for c in db.session.scalars(sa.select(Customer))}
+        db.session.remove()
+    return {
+        "users": users,
+        "andina": customers["30-71000001-1"],
+        "plata": customers["30-71000002-9"],
+    }
+
+
+@pytest.fixture
+def login(client):
+    """``login(email, password=DEMO_PASSWORD)`` -> (status, json). Cookies stay in ``client``."""
+
+    def _login(email: str, password: str = DEMO_PASSWORD, **kwargs):
+        response = client.post(
+            "/api/v1/auth/login", json={"email": email, "password": password}, **kwargs
+        )
+        return response
+
+    return _login
+
+
+@pytest.fixture
+def auth_headers(login):
+    """``auth_headers(email)`` -> {"Authorization": "Bearer ..."} for a demo user."""
+
+    def _headers(email: str, password: str = DEMO_PASSWORD) -> dict[str, str]:
+        response = login(email, password)
+        assert response.status_code == 200, response.get_json()
+        return {"Authorization": f"Bearer {response.get_json()['access_token']}"}
+
+    return _headers
+
+
+@pytest.fixture
+def admin_headers(auth_headers):
+    """Bearer headers of the demo SUPER_ADMIN (admin@trace.local)."""
+    return auth_headers("admin@trace.local")
+
+
+@pytest.fixture
+def make_user(client, auth_headers, admin_headers):
+    """``make_user(email, permissions=None, role=None, customer_id=None, role_scope=None)``.
+
+    Creates (as SUPER_ADMIN) a user, optionally a custom role with ``permissions`` (or uses the
+    existing role named ``role``), assigns it and logs in. Returns ``(user_id, headers)``.
+    """
+    from tests.helpers import TEST_PASSWORD, assign_role, create_role, create_user, role_ids
+
+    counter = {"n": 0}
+
+    def _make(
+        email: str,
+        permissions: list[str] | None = None,
+        *,
+        role: str | None = None,
+        customer_id=None,
+        role_scope=None,
+    ):
+        user_id = create_user(client, admin_headers, email, customer_id=customer_id)
+        role_id = None
+        if permissions is not None:
+            counter["n"] += 1
+            role_id = create_role(client, admin_headers, f"QA_ROLE_{counter['n']}", permissions)
+        elif role is not None:
+            role_id = role_ids(client, admin_headers)[role]
+        if role_id is not None:
+            assign_role(client, admin_headers, user_id, role_id, role_scope)
+        return user_id, auth_headers(email, TEST_PASSWORD)
+
+    return _make

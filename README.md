@@ -4,8 +4,10 @@ Plataforma web multicliente para recepción, almacenamiento, inventario, pedidos
 incidencias, aprobaciones, auditoría y reportes. Monolito modular: Flask + PostgreSQL + MongoDB en el
 backend y React + TypeScript en el frontend.
 
-> Estado: **Etapa 2 — fundamentos.** Autenticación JWT (access corto + refresh rotativo en cookie HttpOnly con CSRF),
-> usuarios, roles y permisos configurables, aislamiento por cliente comercial y frontend conectado a la API real.
+> Estado: **Etapa 3 — catálogo.** Sobre los fundamentos de la Etapa 2 (JWT con refresh rotativo, roles y permisos,
+> aislamiento por cliente): clientes con contactos, categorías generales y por cliente, productos, identificadores
+> (códigos de barras, internos, QR), búsqueda por código para lectores, lotes y números de serie.
+> Contrato de la etapa: [docs/etapa3-catalogo-contrato.md](docs/etapa3-catalogo-contrato.md).
 
 ## Requisitos
 
@@ -19,7 +21,7 @@ cp .env.example .env          # reemplazar TODOS los valores "change-me"
 docker compose up -d --build  # postgres, mongo, backend, frontend
 docker compose exec backend flask db upgrade
 docker compose exec backend flask mongo init-indexes
-docker compose exec backend flask seed demo          # solo dev: clientes y usuarios de demo
+docker compose exec backend flask seed demo          # solo dev: clientes, usuarios y catálogo de demo (sin stock)
 docker compose exec backend flask users create-admin --email admin@empresa.com   # primer admin real
 ```
 

@@ -27,7 +27,7 @@ function EnabledItem({
   const link = (
     <NavLink
       to={item.to ?? "/"}
-      end
+      end={item.to === "/"}
       onClick={onNavigate}
       aria-label={collapsed ? item.label : undefined}
       className={({ isActive }) =>

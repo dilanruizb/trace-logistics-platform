@@ -1,7 +1,9 @@
-import { Building2 } from "lucide-react"
-import { useEffect } from "react"
+import { Building2, Eye, MoreHorizontal, Pencil, Plus, Power, PowerOff } from "lucide-react"
+import { useState } from "react"
+import { Link, useNavigate } from "react-router"
 
 import { ActiveBadge } from "@/components/active-badge"
+import { ConfirmDialog, type ConfirmRequest } from "@/components/confirm-dialog"
 import { EmptyState, QueryError, TableSkeletonRows } from "@/components/data-states"
 import { PageHeader } from "@/components/page-header"
 import { PaginationBar } from "@/components/pagination-bar"
@@ -10,6 +12,12 @@ import { StatusFilter } from "@/components/status-filter"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
   Table,
   TableBody,
   TableCell,
@@ -17,16 +25,34 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { useCustomers } from "@/features/customers/use-customers"
+import { useAuth } from "@/features/auth/auth-context"
+import { Can } from "@/features/auth/can"
+import { CustomerFormDialog } from "@/features/customers/customer-form-dialog"
+import { customerStatusRequest } from "@/features/customers/customer-status"
+import { useCustomers, useSetCustomerActive } from "@/features/customers/use-customers"
 import { useListSearchParams } from "@/hooks/use-list-params"
+import { usePageClamp } from "@/hooks/use-page-clamp"
 import { formatDate, pluralize } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { Customer } from "@/types/customers"
 
 export const CUSTOMERS_PAGE_SIZE = 20
-const COLUMN_COUNT = 6
+const COLUMN_COUNT = 7
 
-function CustomerRow({ customer }: { customer: Customer }) {
+interface RowProps {
+  customer: Customer
+  onEdit: (customer: Customer) => void
+  onToggle: (customer: Customer) => void
+}
+
+function CustomerRow({ customer, onEdit, onToggle }: RowProps) {
+  const { hasPermission } = useAuth()
+  const canEdit = hasPermission("customers.update")
+  const canToggle = hasPermission("customers.disable")
+  const location = [customer.city, customer.province, customer.country_code]
+    .filter(Boolean)
+    .join(", ")
+
   return (
     <TableRow>
       <TableCell className="px-4 py-3">
@@ -37,7 +63,19 @@ function CustomerRow({ customer }: { customer: Customer }) {
           >
             <Building2 className="size-4" />
           </span>
-          <span className="max-w-72 truncate font-medium">{customer.business_name}</span>
+          <div className="flex min-w-0 flex-col">
+            <Link
+              to={`/clientes/${customer.id}`}
+              className="max-w-72 truncate font-medium hover:underline"
+            >
+              {customer.business_name}
+            </Link>
+            {customer.trade_name && (
+              <span className="max-w-72 truncate text-xs text-muted-foreground">
+                {customer.trade_name}
+              </span>
+            )}
+          </div>
         </div>
       </TableCell>
       <TableCell className="px-4 py-3 font-mono text-xs">{customer.tax_identifier}</TableCell>
@@ -52,7 +90,7 @@ function CustomerRow({ customer }: { customer: Customer }) {
         </div>
       </TableCell>
       <TableCell className="hidden max-w-64 truncate px-4 py-3 text-muted-foreground xl:table-cell">
-        {customer.address ?? "—"}
+        {location || "—"}
       </TableCell>
       <TableCell className="px-4 py-3">
         <ActiveBadge active={customer.is_active} />
@@ -60,11 +98,52 @@ function CustomerRow({ customer }: { customer: Customer }) {
       <TableCell className="hidden px-4 py-3 text-muted-foreground lg:table-cell">
         {formatDate(customer.created_at)}
       </TableCell>
+      <TableCell className="px-4 py-3 text-right">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Acciones para ${customer.business_name}`}
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem asChild>
+              <Link to={`/clientes/${customer.id}`}>
+                <Eye aria-hidden="true" />
+                Ver detalle
+              </Link>
+            </DropdownMenuItem>
+            {canEdit && (
+              <DropdownMenuItem onSelect={() => onEdit(customer)}>
+                <Pencil aria-hidden="true" />
+                Editar
+              </DropdownMenuItem>
+            )}
+            {canToggle && (
+              <DropdownMenuItem
+                variant={customer.is_active ? "destructive" : "default"}
+                onSelect={() => onToggle(customer)}
+              >
+                {customer.is_active ? (
+                  <PowerOff aria-hidden="true" />
+                ) : (
+                  <Power aria-hidden="true" />
+                )}
+                {customer.is_active ? "Desactivar" : "Reactivar"}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </TableCell>
     </TableRow>
   )
 }
 
 export function CustomersPage() {
+  const navigate = useNavigate()
   const list = useListSearchParams()
   const { data, error, isPending, isError, isFetching, isPlaceholderData, refetch } = useCustomers({
     page: list.page,
@@ -73,13 +152,12 @@ export function CustomersPage() {
     is_active: list.isActive,
   })
   const { update } = list
+  const setActive = useSetCustomerActive()
+  const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState<Customer | null>(null)
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
 
-  // Si la página pedida quedó fuera de rango (p. ej. URL vieja), vuelve a la última disponible.
-  useEffect(() => {
-    if (data && !isPlaceholderData && data.pages > 0 && list.page > data.pages) {
-      update({ page: data.pages })
-    }
-  }, [data, isPlaceholderData, list.page, update])
+  usePageClamp(data, isPlaceholderData, list.page, (page) => update({ page }))
 
   const items = data?.items ?? []
 
@@ -88,6 +166,14 @@ export function CustomersPage() {
       <PageHeader
         title="Clientes"
         description="Clientes comerciales cuya mercadería se gestiona en TRACE."
+        actions={
+          <Can permission="customers.create">
+            <Button onClick={() => setCreating(true)}>
+              <Plus aria-hidden="true" />
+              Nuevo cliente
+            </Button>
+          </Can>
+        }
       />
 
       <Card className="gap-0 py-0">
@@ -95,7 +181,7 @@ export function CustomersPage() {
           <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center">
             <SearchInput
               label="Buscar clientes"
-              placeholder="Buscar por razón social o CUIT…"
+              placeholder="Buscar por razón social, nombre comercial o CUIT…"
               value={list.q}
               onSearch={(q) => update({ q })}
             />
@@ -136,11 +222,7 @@ export function CustomersPage() {
               }
               action={
                 list.hasFilters ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => update({ q: "", status: "all" })}
-                  >
+                  <Button variant="outline" size="sm" onClick={list.clearFilters}>
                     Limpiar filtros
                   </Button>
                 ) : undefined
@@ -157,16 +239,26 @@ export function CustomersPage() {
                   <TableHead className="px-4">Razón social</TableHead>
                   <TableHead className="px-4">Identificación fiscal</TableHead>
                   <TableHead className="hidden px-4 md:table-cell">Contacto</TableHead>
-                  <TableHead className="hidden px-4 xl:table-cell">Dirección</TableHead>
+                  <TableHead className="hidden px-4 xl:table-cell">Ubicación</TableHead>
                   <TableHead className="px-4">Estado</TableHead>
                   <TableHead className="hidden px-4 lg:table-cell">Alta</TableHead>
+                  <TableHead className="px-4">
+                    <span className="sr-only">Acciones</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isPending ? (
                   <TableSkeletonRows columns={COLUMN_COUNT} />
                 ) : (
-                  items.map((customer) => <CustomerRow key={customer.id} customer={customer} />)
+                  items.map((customer) => (
+                    <CustomerRow
+                      key={customer.id}
+                      customer={customer}
+                      onEdit={setEditing}
+                      onToggle={(c) => setConfirm(customerStatusRequest(c, setActive.mutateAsync))}
+                    />
+                  ))
                 )}
               </TableBody>
             </Table>
@@ -188,6 +280,18 @@ export function CustomersPage() {
           </CardFooter>
         )}
       </Card>
+
+      <CustomerFormDialog
+        open={creating}
+        onOpenChange={setCreating}
+        onSaved={(customer) => void navigate(`/clientes/${customer.id}`)}
+      />
+      <CustomerFormDialog
+        open={editing !== null}
+        onOpenChange={(open) => !open && setEditing(null)}
+        customer={editing ?? undefined}
+      />
+      <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
     </div>
   )
 }

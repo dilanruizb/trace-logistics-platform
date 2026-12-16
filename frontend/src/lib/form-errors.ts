@@ -98,8 +98,12 @@ interface ApplyOptions<T extends FieldValues> {
    * listas se usa `*` como índice (`"lines.*.quantity"`).
    */
   fields: readonly (Path<T> | `${string}.*.${string}`)[]
-  /** Códigos de error de negocio (409/422) que corresponden a un campo puntual. */
-  codeFields?: Partial<Record<string, Path<T>>>
+  /**
+   * Códigos de error de negocio (409/422) que corresponden a un campo puntual. Con `*` como
+   * índice (`"lines.*.quantity"`) el mensaje propio del código se asigna a las líneas que el
+   * backend señale en `details.errors`.
+   */
+  codeFields?: Partial<Record<string, Path<T> | `${string}.*.${string}`>>
   /** Traducción de nombres de campo del backend a nombres del formulario. */
   fieldAliases?: Partial<Record<string, Path<T>>>
 }
@@ -127,10 +131,16 @@ export function applyApiErrors<T extends FieldValues>(
     assigned += 1
   }
 
-  const codeField = codeFields[error.code]
+  const codeTarget = codeFields[error.code]
+  const codePattern = codeTarget?.includes("*") ? codeTarget : undefined
+  const codeField = codePattern ? undefined : (codeTarget as Path<T> | undefined)
   if (codeField && known.has(codeField)) {
     assign(codeField, knownApiErrorMessage(error) ?? error.message)
   }
+  const codeMessage = knownApiErrorMessage(error)
+  /** Mensaje propio del código si el campo corresponde al comodín declarado para el código. */
+  const messageFor = (path: string, fallback: string) =>
+    codePattern && codeMessage && isKnownPath(path, new Set([codePattern])) ? codeMessage : fallback
 
   const raw = rawErrors(error)
   for (const [rawField, message] of Object.entries(apiFieldErrors(error))) {
@@ -143,7 +153,7 @@ export function applyApiErrors<T extends FieldValues>(
       )) {
         const target = fieldAliases[path] ?? path
         if (isKnownPath(target, known)) {
-          assign(target as Path<T>, nestedMessage)
+          assign(target as Path<T>, messageFor(target, nestedMessage))
           nestedAssigned = true
         }
       }

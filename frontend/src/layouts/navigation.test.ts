@@ -10,7 +10,7 @@ function visibleLabels(permissions: PermissionCode[]) {
 
 describe("filterNavigation", () => {
   it("sin permisos solo deja los ítems que no declaran permiso", () => {
-    expect(visibleLabels([])).toEqual(["Panel", "Incidencias", "Aprobaciones"])
+    expect(visibleLabels([])).toEqual(["Panel", "Incidencias"])
   })
 
   it("con todos los permisos muestra todo el menú", () => {
@@ -30,8 +30,12 @@ describe("filterNavigation", () => {
 
   it("usa los permisos acordados para los módulos futuros", () => {
     const byLabel = new Map(navigation.flatMap((s) => s.items).map((i) => [i.label, i.permission]))
-    expect(byLabel.get("Pedidos")).toBe("orders.create")
-    expect(byLabel.get("Preparación")).toBe("inventory.move")
+    expect(byLabel.get("Solicitudes")).toBe("requests.read")
+    expect(byLabel.get("Pedidos")).toBe("orders.read")
+    expect(byLabel.get("Preparación")).toBe("picking.read")
+    expect(byLabel.get("Diferencias de picking")).toBe("picking.read")
+    expect(byLabel.get("Aprobaciones")).toBe("approvals.decide")
+    expect(byLabel.get("Políticas de aprobación")).toBe("approvals.manage")
     expect(byLabel.get("Depósitos")).toBe("warehouses.read")
     expect(byLabel.get("Ubicaciones")).toBe("warehouses.read")
     expect(byLabel.get("Recepciones")).toBe("receipts.read")
@@ -50,6 +54,34 @@ describe("filterNavigation", () => {
     expect(labels).not.toContain("Ubicaciones")
     expect(labels).toContain("Inventario")
     expect(labels).toContain("Recepciones")
+  })
+
+  it("el usuario de cliente ve solicitudes y pedidos, pero no preparación ni aprobaciones", () => {
+    const set = new Set<string>([
+      "requests.read",
+      "orders.create",
+      "orders.read",
+      "picking.read",
+      "approvals.decide",
+      "approvals.manage",
+    ])
+    const labels = filterNavigation(navigation, (p) => set.has(p), { isExternal: true }).flatMap(
+      (s) => s.items.map((i) => i.label)
+    )
+    expect(labels).toContain("Solicitudes")
+    expect(labels).toContain("Pedidos")
+    expect(labels).not.toContain("Preparación")
+    expect(labels).not.toContain("Diferencias de picking")
+    expect(labels).not.toContain("Aprobaciones")
+    expect(labels).not.toContain("Políticas de aprobación")
+  })
+
+  it("los módulos de la Etapa 5 tienen ruta (ya no figuran como 'Pronto')", () => {
+    const byLabel = new Map(navigation.flatMap((s) => s.items).map((i) => [i.label, i.to]))
+    expect(byLabel.get("Solicitudes")).toBe("/solicitudes")
+    expect(byLabel.get("Pedidos")).toBe("/pedidos")
+    expect(byLabel.get("Preparación")).toBe("/preparacion")
+    expect(byLabel.get("Aprobaciones")).toBe("/aprobaciones")
   })
 
   it("elimina las secciones que quedan vacías", () => {

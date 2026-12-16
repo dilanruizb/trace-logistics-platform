@@ -1,4 +1,4 @@
-import { ArrowLeft, PackageMinus, Unlock } from "lucide-react"
+import { ArrowLeft, Info, PackageMinus, Unlock } from "lucide-react"
 import { useState } from "react"
 import { Link, useParams } from "react-router"
 
@@ -7,6 +7,7 @@ import { QueryError } from "@/components/data-states"
 import { DetailList } from "@/components/detail-list"
 import { ReservationStatusBadge } from "@/components/inventory-badges"
 import { ReasonDialog, type ReasonRequest } from "@/components/reason-dialog"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/table"
 import { useAuth } from "@/features/auth/auth-context"
 import { useCustomerScope } from "@/features/customers/use-customers"
+import { isOrderManaged } from "@/features/reservations/reservation-schema"
 import { useReservation, useReservationAction } from "@/features/reservations/use-reservations"
 import { formatDateTime } from "@/lib/format"
 import { formatQuantity } from "@/lib/quantity"
@@ -74,8 +76,14 @@ export function ReservationDetailPage() {
     )
   }
 
+  // Las reservas de pedidos las gestiona el pedido (el backend responde
+  // `409 reservation_managed_by_order` si se intenta liberarlas o consumirlas desde acá).
+  const managedByOrder = isOrderManaged(reservation)
   const canOperate =
-    !scope.isExternal && hasPermission("inventory.reserve") && reservation.status === "ACTIVE"
+    !scope.isExternal &&
+    hasPermission("inventory.reserve") &&
+    reservation.status === "ACTIVE" &&
+    !managedByOrder
 
   return (
     <div className="flex flex-col gap-6">
@@ -131,6 +139,17 @@ export function ReservationDetailPage() {
           </div>
         )}
       </div>
+
+      {managedByOrder && reservation.status === "ACTIVE" && (
+        <Alert>
+          <Info aria-hidden="true" />
+          <AlertTitle>Reserva gestionada por un pedido</AlertTitle>
+          <AlertDescription>
+            Esta reserva pertenece a una línea de pedido: se libera o se consume desde el pedido
+            (cancelándolo, cerrando faltantes o preparándolo), no desde acá.
+          </AlertDescription>
+        </Alert>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Card className="gap-4">

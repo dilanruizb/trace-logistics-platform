@@ -1,6 +1,9 @@
 import type { ReactNode } from "react"
 import { createBrowserRouter, type RouteObject } from "react-router"
 
+import { ApprovalDecisionPage } from "@/features/approvals/approval-decision-page"
+import { ApprovalsPage } from "@/features/approvals/approvals-page"
+import { PoliciesPage } from "@/features/approvals/policies-page"
 import { RequireInternal, RequirePermission } from "@/features/auth/can"
 import { LoginPage } from "@/features/auth/login-page"
 import type { PermissionRequirement } from "@/features/auth/permissions"
@@ -15,6 +18,11 @@ import { LocationsPage } from "@/features/locations/locations-page"
 import { LotsPage } from "@/features/lots/lots-page"
 import { MovementDetailPage } from "@/features/movements/movement-detail-page"
 import { MovementsPage } from "@/features/movements/movements-page"
+import { OrderDetailPage } from "@/features/orders/order-detail-page"
+import { OrdersPage } from "@/features/orders/orders-page"
+import { PickingDetailPage } from "@/features/picking/picking-detail-page"
+import { PickingDifferencesPage } from "@/features/picking/picking-differences-page"
+import { PickingOrdersPage } from "@/features/picking/picking-orders-page"
 import { ProductDetailPage } from "@/features/products/product-detail-page"
 import { ProductsPage } from "@/features/products/products-page"
 import { ReceiptOrderDetailPage } from "@/features/receipt-orders/receipt-order-detail-page"
@@ -23,6 +31,9 @@ import { ReceiptOrdersPage } from "@/features/receipt-orders/receipt-orders-page
 import { ReceiptDetailPage } from "@/features/receipts/receipt-detail-page"
 import { ReceiptsPage } from "@/features/receipts/receipts-page"
 import { RegisterReceiptPage } from "@/features/receipts/register-receipt-page"
+import { RequestDetailPage } from "@/features/requests/request-detail-page"
+import { RequestFormPage } from "@/features/requests/request-form-page"
+import { RequestsPage } from "@/features/requests/requests-page"
 import { ReservationDetailPage } from "@/features/reservations/reservation-detail-page"
 import { ReservationsPage } from "@/features/reservations/reservations-page"
 import { SerialsPage } from "@/features/serials/serials-page"
@@ -170,6 +181,18 @@ export const routes: RouteObject[] = [
       guarded("transferencias/:transferId", "inventory.read", <TransferDetailPage />),
       guarded("reservas", "inventory.read", <ReservationsPage />),
       guarded("reservas/:reservationId", "inventory.read", <ReservationDetailPage />),
+      guarded("solicitudes", "requests.read", <RequestsPage />),
+      guarded("solicitudes/nueva", "orders.create", <RequestFormPage />),
+      guarded("solicitudes/:requestId", "requests.read", <RequestDetailPage />),
+      guarded("solicitudes/:requestId/editar", "orders.create", <RequestFormPage />),
+      guarded("aprobaciones", "approvals.decide", <ApprovalsPage />, true),
+      guarded("aprobaciones/:requestId", "approvals.decide", <ApprovalDecisionPage />, true),
+      guarded("politicas-aprobacion", "approvals.manage", <PoliciesPage />, true),
+      guarded("pedidos", "orders.read", <OrdersPage />),
+      guarded("pedidos/:orderId", "orders.read", <OrderDetailPage />),
+      guarded("preparacion", "picking.read", <PickingOrdersPage />, true),
+      guarded("preparacion/:pickingId", "picking.read", <PickingDetailPage />, true),
+      guarded("diferencias-picking", "picking.read", <PickingDifferencesPage />, true),
       { path: "403", element: <ForbiddenPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

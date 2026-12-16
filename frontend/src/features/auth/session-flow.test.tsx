@@ -29,8 +29,10 @@ const andinaUser = {
     "customers.read",
     "inventory.read",
     "orders.create",
+    "orders.read",
     "products.read",
     "reports.read",
+    "requests.read",
     "shipments.read",
   ] as const,
 }
@@ -113,7 +115,13 @@ describe("Sesión: rutas protegidas, permisos, cierre y restauración", () => {
     expect(within(nav).queryByText("Roles y permisos")).not.toBeInTheDocument()
     expect(within(nav).queryByText("Auditoría")).not.toBeInTheDocument()
     expect(within(nav).queryByText("Recepciones")).not.toBeInTheDocument()
-    expect(within(nav).getByText("Pedidos")).toBeInTheDocument()
+    expect(within(nav).getByRole("link", { name: /Pedidos/ })).toHaveAttribute("href", "/pedidos")
+    expect(within(nav).getByRole("link", { name: /Solicitudes/ })).toHaveAttribute(
+      "href",
+      "/solicitudes"
+    )
+    expect(within(nav).queryByText("Preparación")).not.toBeInTheDocument()
+    expect(within(nav).queryByText("Aprobaciones")).not.toBeInTheDocument()
     expect(await screen.findByText("Operativa")).toBeInTheDocument()
   })
 

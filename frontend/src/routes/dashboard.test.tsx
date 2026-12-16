@@ -92,9 +92,10 @@ describe("DashboardPage", () => {
 
     const nav = screen.getAllByRole("navigation", { name: "Navegación principal" })[0]
     expect(within(nav).getByRole("link", { name: /Panel/ })).toHaveAttribute("href", "/")
-    const pedidos = within(nav).getByRole("link", { name: "Pedidos (próximamente)" })
-    expect(pedidos).toHaveAttribute("aria-disabled", "true")
-    expect(pedidos).not.toHaveAttribute("href")
+    const despachos = within(nav).getByRole("link", { name: "Despachos (próximamente)" })
+    expect(despachos).toHaveAttribute("aria-disabled", "true")
+    expect(despachos).not.toHaveAttribute("href")
+    expect(within(nav).getByRole("link", { name: /Pedidos/ })).toHaveAttribute("href", "/pedidos")
     await screen.findByText("Operativa")
   })
 })

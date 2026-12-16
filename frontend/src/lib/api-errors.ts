@@ -22,6 +22,60 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   invalid_idempotency_key:
     "No se pudo identificar el envío para evitar duplicados. Volvé a intentar.",
   insufficient_stock: "No hay existencia disponible suficiente.",
+  request_not_editable:
+    "La solicitud ya no se puede editar: solo se modifican las solicitudes en borrador. Si está pendiente, retirala para volver a editarla.",
+  request_not_pending:
+    "La solicitud ya no está pendiente de aprobación (otra persona la decidió, la retiraron o la cancelaron). Actualizá la pantalla.",
+  approval_already_recorded:
+    "Ya registraste tu decisión sobre esta versión de la solicitud. Falta la decisión de otro aprobador.",
+  self_approval_not_allowed:
+    "Sos quien hizo la solicitud y la política de aprobación no permite autoaprobarla: la tiene que decidir otra persona.",
+  approval_policy_already_exists:
+    "Ya existe una política activa para ese cliente y tipo de solicitud. Editala o desactivala antes de crear otra.",
+  order_has_open_picking:
+    "El pedido tiene órdenes de preparación abiertas. Completalas o cancelalas antes de cancelar el pedido.",
+  nothing_to_pick:
+    "No hay nada reservado pendiente de preparar en este pedido (o ya está incluido en otra preparación abierta).",
+  picking_assigned_to_other:
+    "La preparación está asignada a otro operador. Pedile a un supervisor que la reasigne.",
+  picking_mismatch:
+    "El lote, la serie o la ubicación no coinciden con los indicados para esta línea. Verificá la mercadería antes de confirmar.",
+  picking_line_already_confirmed:
+    "La línea ya fue confirmada. Actualizá la pantalla para ver su estado.",
+  picking_not_in_progress:
+    "La preparación no está en curso: iniciala antes de confirmar líneas (o ya fue completada o cancelada).",
+  picking_lines_pending:
+    "Todavía hay líneas sin confirmar. Confirmá todas las líneas antes de completar la preparación.",
+  picking_not_cancellable: "La preparación ya está completada y no se puede cancelar.",
+  invalid_staging_location:
+    "La ubicación de despacho no es válida: tiene que ser una ubicación de despacho activa del depósito del pedido.",
+  invalid_assignee:
+    "El usuario no existe, está inactivo o no puede preparar pedidos de este cliente. Elegí otro operador.",
+  picking_not_open:
+    "La preparación ya está cerrada (completada o cancelada). Actualizá la pantalla para ver su estado.",
+  picking_not_pending:
+    "La preparación ya no está pendiente: solo se inicia una preparación pendiente. Actualizá la pantalla.",
+  reservation_changed:
+    "La reserva de esta línea cambió (se liberó, se consumió o se modificó). Recargamos la preparación: revisá su estado y, si la línea ya no se puede confirmar, cancelá la preparación y generala de nuevo.",
+  difference_already_reviewed:
+    "Otra persona ya revisó esta diferencia. Actualizá la pantalla para ver su estado.",
+  picking_line_already_open:
+    "Parte de esa existencia reservada ya está incluida en otra preparación abierta. Actualizá el pedido antes de volver a intentar.",
+  order_cancelled: "El pedido está cancelado y no admite esta operación.",
+  nothing_to_close: "No hay cantidades pendientes sin reservar para cerrar como faltante.",
+  request_not_draft:
+    "La solicitud ya no está en borrador: solo se envían solicitudes en borrador. Actualizá la pantalla.",
+  request_not_cancellable:
+    "La solicitud ya no se puede cancelar: solo se cancelan solicitudes en borrador o enviadas. Si ya fue aprobada, cancelala desde su pedido u orden de recepción.",
+  request_already_converted:
+    "La solicitud ya fue convertida en un pedido u orden de recepción. Actualizá la pantalla.",
+  approved_exceeds_requested: "La cantidad aprobada no puede superar la cantidad pedida.",
+  nothing_approved:
+    "Todas las cantidades aprobadas son cero: aprobá al menos una cantidad mayor que 0, o rechazá la solicitud.",
+  reservation_managed_by_order:
+    "La reserva pertenece a un pedido: se libera o se consume desde el pedido (cancelándolo, cerrando faltantes o preparándolo), no desde la reserva.",
+  concurrency_conflict:
+    "Otra operación modificó estos datos al mismo tiempo. Actualizá la pantalla y volvé a intentar.",
 }
 
 function quantityDetail(value: unknown): string | null {

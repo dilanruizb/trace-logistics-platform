@@ -3,6 +3,7 @@ import { z } from "zod"
 import { normalizeQuantity, quantityError, requiresIntegerQuantity } from "@/lib/quantity"
 import { optionalText } from "@/lib/zod-helpers"
 import { TRACKING_TYPES, UNITS_OF_MEASURE } from "@/types/products"
+import { ORDER_LINE_REFERENCE, type Reservation } from "@/types/reservations"
 
 export const REFERENCE_TYPE_PATTERN = /^[a-z_]{2,30}$/
 
@@ -63,3 +64,8 @@ export const RESERVATION_CODE_FIELDS = {
   lot_mismatch: "lot_id",
   customer_scope_violation: "customer_id",
 } as const
+
+/** La reserva la gestiona un pedido (se libera o consume desde el pedido, no desde la reserva). */
+export function isOrderManaged(reservation: Pick<Reservation, "reference_type">): boolean {
+  return reservation.reference_type === ORDER_LINE_REFERENCE
+}

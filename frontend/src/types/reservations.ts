@@ -15,6 +15,12 @@ export interface ReservationAllocation {
   quantity: string
 }
 
+/**
+ * `reference_type` de las reservas que crea un pedido (`reference_id` = id de la línea del pedido).
+ * Esas reservas las gestiona el pedido: no se liberan ni consumen desde `/inventory/reservations`.
+ */
+export const ORDER_LINE_REFERENCE = "order_line"
+
 /** Reserva de existencia (`/inventory/reservations`). */
 export interface Reservation extends AuditFields {
   id: string

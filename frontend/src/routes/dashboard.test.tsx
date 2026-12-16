@@ -1,0 +1,100 @@
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { degradedResponse, healthyResponse, jsonResponse, renderRoute } from "@/test/render"
+
+function getRow(name: string) {
+  const list = screen.getByRole("list", { name: "Componentes del sistema" })
+  const label = within(list).getByText(name)
+  const row = label.closest("li")
+  if (!row) throw new Error(`No se encontró la fila ${name}`)
+  return within(row)
+}
+
+describe("DashboardPage", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("muestra el esqueleto de carga mientras consulta la API", () => {
+    vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise<Response>(() => {}))
+
+    renderRoute("/")
+
+    expect(screen.getByRole("heading", { name: "Panel" })).toBeInTheDocument()
+    expect(screen.getByLabelText("Cargando estado del sistema")).toBeInTheDocument()
+  })
+
+  it("muestra los servicios operativos con una respuesta saludable", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(healthyResponse))
+
+    renderRoute("/")
+
+    expect(await screen.findByText("Operativa")).toBeInTheDocument()
+    expect(getRow("API").getByText("Operativa")).toBeInTheDocument()
+    expect(getRow("PostgreSQL").getByText("Operativo")).toBeInTheDocument()
+    expect(getRow("MongoDB").getByText("Operativo")).toBeInTheDocument()
+    expect(screen.getByText("0.1.0")).toBeInTheDocument()
+    expect(screen.queryByText(/Servicio degradado/)).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/health")
+  })
+
+  it("muestra el estado degradado cuando el backend responde 503", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(degradedResponse, 503))
+
+    renderRoute("/")
+
+    expect(await screen.findByText(/Servicio degradado/)).toBeInTheDocument()
+    expect(getRow("API").getByText("Degradada")).toBeInTheDocument()
+    expect(getRow("PostgreSQL").getByText("Operativo")).toBeInTheDocument()
+    expect(getRow("MongoDB").getByText("Sin conexión")).toBeInTheDocument()
+  })
+
+  it("muestra un error claro y permite reintentar", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(jsonResponse(healthyResponse))
+
+    renderRoute("/")
+
+    const alert = await screen.findByRole("alert")
+    expect(within(alert).getByText("No se pudo obtener el estado del sistema.")).toBeInTheDocument()
+    expect(within(alert).getByText(/No se pudo establecer conexión/)).toBeInTheDocument()
+
+    await userEvent.click(within(alert).getByRole("button", { name: "Reintentar" }))
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
+    expect(getRow("PostgreSQL").getByText("Operativo")).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("muestra el mensaje del backend cuando responde con un error de la API", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse(
+        { error: { code: "internal_error", message: "Error interno del servidor" } },
+        500
+      )
+    )
+
+    renderRoute("/")
+
+    const alert = await screen.findByRole("alert")
+    expect(within(alert).getByText(/Error interno del servidor/)).toBeInTheDocument()
+    expect(within(alert).getByText(/internal_error/)).toBeInTheDocument()
+  })
+
+  it("muestra el menú con Panel habilitado y el resto de los módulos como próximamente", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(healthyResponse))
+
+    renderRoute("/")
+
+    const nav = screen.getAllByRole("navigation", { name: "Navegación principal" })[0]
+    expect(within(nav).getByRole("link", { name: /Panel/ })).toHaveAttribute("href", "/")
+    const pedidos = within(nav).getByRole("link", { name: "Pedidos (próximamente)" })
+    expect(pedidos).toHaveAttribute("aria-disabled", "true")
+    expect(pedidos).not.toHaveAttribute("href")
+    await screen.findByText("Operativa")
+  })
+})

@@ -58,13 +58,27 @@ INVENTORY_PERMISSIONS = {
     # Decisión del responsable (2026-12-16): reactivation of blocked/quarantined lots and serials.
     "lots.release",
 }
-PERMISSION_CATALOG = PERMISSION_CATALOG | CATALOG_PERMISSIONS | INVENTORY_PERMISSIONS
+# Etapa 5 (migration 389430d4cde6): requests, approvals, orders and picking permissions.
+ORDER_PERMISSIONS = {
+    "requests.read",
+    "approvals.decide",
+    "approvals.manage",
+    "orders.read",
+    "orders.manage",
+    "picking.read",
+    "picking.manage",
+    "picking.execute",
+}
+PERMISSION_CATALOG = (
+    PERMISSION_CATALOG | CATALOG_PERMISSIONS | INVENTORY_PERMISSIONS | ORDER_PERMISSIONS
+)
 
 SYSTEM_ROLES = {
     "SUPER_ADMIN": PERMISSION_CATALOG,
     "LOGISTICS_ADMIN": PERMISSION_CATALOG - {"roles.manage"},
     "SUPERVISOR": (CATALOG_PERMISSIONS - {"products.transfer_owner"})
     | INVENTORY_PERMISSIONS
+    | (ORDER_PERMISSIONS - {"approvals.manage"})
     | {
         "users.read",
         "customers.read",
@@ -86,6 +100,7 @@ SYSTEM_ROLES = {
         "lots.manage",
         "warehouses.read",
         "receipts.read",
+        "requests.read",
     },
     "WAREHOUSE_OPERATOR": {
         "customers.read",
@@ -95,8 +110,18 @@ SYSTEM_ROLES = {
         "identifiers.manage",
         "warehouses.read",
         "receipts.read",
+        "orders.read",
+        "picking.read",
+        "picking.execute",
     },
-    "PICKER": {"products.read", "inventory.read", "warehouses.read"},
+    "PICKER": {
+        "products.read",
+        "inventory.read",
+        "warehouses.read",
+        "orders.read",
+        "picking.read",
+        "picking.execute",
+    },
     "DISPATCH_OPERATOR": {
         "customers.read",
         "products.read",
@@ -104,6 +129,8 @@ SYSTEM_ROLES = {
         "shipments.read",
         "shipments.manage",
         "warehouses.read",
+        "orders.read",
+        "picking.read",
     },
     "CARRIER": {"shipments.read"},
     "AUDITOR": {
@@ -117,6 +144,9 @@ SYSTEM_ROLES = {
         "audit.read",
         "warehouses.read",
         "receipts.read",
+        "requests.read",
+        "orders.read",
+        "picking.read",
     },
     "CUSTOMER_USER": {
         "customers.read",
@@ -126,6 +156,8 @@ SYSTEM_ROLES = {
         "shipments.read",
         "reports.read",
         "receipts.read",
+        "requests.read",
+        "orders.read",
     },
 }
 

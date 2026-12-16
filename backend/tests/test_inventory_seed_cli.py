@@ -25,7 +25,16 @@ def test_seed_demo_creates_warehouses_idempotently(app):
     assert second.exit_code == 0, second.output
     assert "warehouses=2" in first.output and "warehouses=0" in second.output
     assert _scalar(app, "SELECT count(*) FROM warehouses") == 2
-    assert _scalar(app, "SELECT count(*) FROM locations") == 24
+    # 12 per warehouse since Etapa 5 (+ the DESPACHO dispatch staging location).
+    assert _scalar(app, "SELECT count(*) FROM locations") == 26
+    assert (
+        _scalar(
+            app,
+            "SELECT count(DISTINCT warehouse_id) FROM locations "
+            "WHERE special_purpose = 'DISPATCH' AND code = 'DESPACHO'",
+        )
+        == 2
+    )
     # Master data only: no stock, receipts or movements.
     for table in ("inventory_balances", "inventory_movements", "receipts", "receipt_orders"):
         assert _scalar(app, f"SELECT count(*) FROM {table}") == 0  # noqa: S608 - fixed names
@@ -37,7 +46,8 @@ def test_seed_demo_creates_warehouses_idempotently(app):
         "WHERE l.special_purpose = 'RECEIVING' AND l.warehouse_id = w.id",
     )
     assert rows == 2
-    assert _scalar(app, "SELECT count(*) FROM locations WHERE is_storable") == 14
+    # DESPACHO holds picked goods until dispatch: storable as well.
+    assert _scalar(app, "SELECT count(*) FROM locations WHERE is_storable") == 16
 
 
 @pytest.mark.usefixtures("demo_data")

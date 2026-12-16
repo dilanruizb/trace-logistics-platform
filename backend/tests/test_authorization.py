@@ -125,11 +125,19 @@ def test_user_with_permission_gets_200(client, auth_headers):
 
 
 def test_picker_role_cannot_manage_users(client, make_user):
-    """Wrong role: PICKER (products/inventory/warehouses.read) has no access to /users etc."""
+    """Wrong role: PICKER (catalogue/inventory reads, orders.read, picking) has no access to
+    /users etc."""
     _, headers = make_user("picker@trace.local", role="PICKER")
 
     me = client.get("/api/v1/auth/me", headers=headers).get_json()
-    assert me["permissions"] == ["inventory.read", "products.read", "warehouses.read"]
+    assert me["permissions"] == [
+        "inventory.read",
+        "orders.read",
+        "picking.execute",
+        "picking.read",
+        "products.read",
+        "warehouses.read",
+    ]
     for path in ("/api/v1/users", "/api/v1/customers", "/api/v1/roles"):
         assert_error(client.get(path, headers=headers), 403, "forbidden")
     body = {"email": "x@x.test", "password": "Clave-segura-1", "first_name": "a", "last_name": "b"}
@@ -390,7 +398,16 @@ def test_scoped_assigner_only_reaches_its_customer(client, admin_headers, make_u
     _, headers = make_user(
         "asignador.andina@trace.local",
         # PICKER's permissions must be held by the assigner (no privilege escalation).
-        ["roles.assign", "users.read", "products.read", "inventory.read", "warehouses.read"],
+        [
+            "roles.assign",
+            "users.read",
+            "products.read",
+            "inventory.read",
+            "warehouses.read",
+            "orders.read",
+            "picking.read",
+            "picking.execute",
+        ],
         role_scope=demo_data["andina"],
     )
 

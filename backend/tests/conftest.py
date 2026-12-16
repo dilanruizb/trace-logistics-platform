@@ -12,6 +12,7 @@ request gets its own app context (and SQLAlchemy session), like in production. U
 from __future__ import annotations
 
 import os
+import uuid
 
 import pytest
 import sqlalchemy as sa
@@ -23,6 +24,19 @@ DEMO_PASSWORD = "Trace-Demo-2026!"
 
 # Tables with per-test data (reference data -- permissions, system roles -- is preserved).
 TRANSACTIONAL_TABLES = (
+    # Etapa 5: requests, approvals, orders and picking (approval_policies: the migration's default
+    # global policy is captured in ``_reference_snapshot`` and restored by ``_reset_state``).
+    "picking_differences",
+    "picking_lines",
+    "picking_orders",
+    "order_events",
+    "order_lines",
+    "orders",
+    "request_approvals",
+    "request_attachments",
+    "operation_request_lines",
+    "operation_requests",
+    "approval_policies",
     # Etapa 4: warehouses, receipts and inventory (also restarts the owned number sequences).
     "inventory_reservation_allocations",
     "inventory_reservations",
@@ -103,8 +117,32 @@ def _reference_snapshot():
                 "JOIN roles r ON r.id = rp.role_id WHERE r.is_system_role"
             )
         ).all()
+        # Default global approval policy created by the Etapa 5 migration.
+        policies = [
+            dict(row._mapping)
+            for row in db.session.execute(
+                sa.text(
+                    "SELECT id, requires_approval, required_approvals, allow_self_approval "
+                    "FROM approval_policies "
+                    "WHERE customer_id IS NULL AND request_type IS NULL AND is_active"
+                )
+            )
+        ]
+        if len(policies) > 1:
+            pytest.fail(f"Expected one default global approval policy, found {policies!r}.")
+        if not policies:
+            # Already removed by an earlier run (TRUNCATE customers ... CASCADE): the values the
+            # migration inserts (1 approval, no self-approval).
+            policies = [
+                {
+                    "id": uuid.uuid4(),
+                    "requires_approval": True,
+                    "required_approvals": 1,
+                    "allow_self_approval": False,
+                }
+            ]
         db.session.remove()
-    return {"roles": roles, "role_permissions": role_permissions}
+    return {"roles": roles, "role_permissions": role_permissions, "policies": policies}
 
 
 def _reset_state(app, snapshot) -> None:
@@ -125,6 +163,15 @@ def _reset_state(app, snapshot) -> None:
                 sa.text("INSERT INTO role_permissions (role_id, permission_id) VALUES (:r, :p)"),
                 [{"r": r, "p": p} for r, p in snapshot["role_permissions"]],
             )
+        db.session.execute(
+            sa.text(
+                "INSERT INTO approval_policies (id, customer_id, request_type, requires_approval, "
+                "required_approvals, allow_self_approval, is_active) "
+                "VALUES (:id, NULL, NULL, :requires_approval, :required_approvals, "
+                ":allow_self_approval, true)"
+            ),
+            snapshot["policies"],
+        )
         db.session.commit()
         for name in mongo.db.list_collection_names():
             mongo.db.drop_collection(name)

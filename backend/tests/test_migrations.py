@@ -197,6 +197,35 @@ INVENTORY_SEQUENCES = {
 }
 
 
+# Etapa 5 (head revision 389430d4cde6).
+ORDER_TABLES = {
+    "approval_policies",
+    "operation_requests",
+    "operation_request_lines",
+    "request_attachments",
+    "request_approvals",
+    "orders",
+    "order_lines",
+    "order_events",
+    "picking_orders",
+    "picking_lines",
+    "picking_differences",
+}
+ORDER_TRIGGERS = {
+    "trg_request_approvals_immutable",
+    "trg_order_events_immutable",
+    "trg_picking_lines_tracking",
+    "trg_picking_differences_tracking",
+}
+ORDER_FUNCTIONS = {"trace_append_only"}
+ORDER_SEQUENCES = {
+    "operation_request_number_seq",
+    "order_number_seq",
+    "picking_order_number_seq",
+    "picking_difference_number_seq",
+}
+
+
 def _sequences(url) -> set[str]:
     engine = sa.create_engine(url)
     try:
@@ -210,14 +239,27 @@ def _sequences(url) -> set[str]:
         engine.dispose()
 
 
+def _scalar(url, sql: str, **params):
+    engine = sa.create_engine(url)
+    try:
+        with engine.connect() as conn:
+            return conn.execute(sa.text(sql), params).scalar()
+    finally:
+        engine.dispose()
+
+
+def _products_function_source(url) -> str:
+    return _scalar(url, "SELECT prosrc FROM pg_proc WHERE proname = 'products_integrity_check'")
+
+
 def _assert_at_head(state: dict) -> None:
     assert state["version"] == _head()
-    assert state["tables"] >= EXPECTED_TABLES | CATALOG_TABLES | INVENTORY_TABLES
+    assert state["tables"] >= EXPECTED_TABLES | CATALOG_TABLES | INVENTORY_TABLES | ORDER_TABLES
     assert "trg_user_roles_customer_scope" in state["triggers"]
-    assert state["triggers"] >= CATALOG_TRIGGERS | INVENTORY_TRIGGERS
+    assert state["triggers"] >= CATALOG_TRIGGERS | INVENTORY_TRIGGERS | ORDER_TRIGGERS
     assert "user_roles_customer_scope" in state["functions"]
-    assert state["functions"] >= INVENTORY_FUNCTIONS
-    assert state["counts"]["permissions"] == 34
+    assert state["functions"] >= INVENTORY_FUNCTIONS | ORDER_FUNCTIONS
+    assert state["counts"]["permissions"] == 42
     assert state["counts"]["system_roles"] == 10
     assert state["counts"]["role_permissions"] > 0
 
@@ -226,7 +268,16 @@ def test_upgrade_downgrade_upgrade(temp_db_url):
     _flask_db(temp_db_url, "upgrade")
     first = _state(temp_db_url)
     _assert_at_head(first)
-    assert _sequences(temp_db_url) >= INVENTORY_SEQUENCES
+    assert _sequences(temp_db_url) >= INVENTORY_SEQUENCES | ORDER_SEQUENCES
+    # The migration creates the default global approval policy (1 approval, no self-approval).
+    policy = _scalar(
+        temp_db_url,
+        "SELECT required_approvals::text || '/' || requires_approval::text || '/' || "
+        "allow_self_approval::text FROM approval_policies "
+        "WHERE customer_id IS NULL AND request_type IS NULL AND is_active",
+    )
+    assert policy == "1/true/false"
+    assert "FROM order_lines" in _products_function_source(temp_db_url)
 
     _flask_db(temp_db_url, "downgrade", "base")
     empty = _state(temp_db_url)
@@ -246,7 +297,29 @@ def test_step_down_and_up_one_revision(temp_db_url):
     _flask_db(temp_db_url, "downgrade")  # default: -1
     state = _state(temp_db_url)
     assert state["version"] is not None and state["version"] != _head()
-    # One step down removes only warehouses/receipts/inventory (Etapa 4); Etapas 2-3 stay.
+    # One step down removes only requests/approvals/orders/picking (Etapa 5); Etapas 2-4 stay.
+    assert not (ORDER_TABLES & state["tables"])
+    assert state["tables"] >= EXPECTED_TABLES | CATALOG_TABLES | INVENTORY_TABLES
+    assert not (ORDER_TRIGGERS & state["triggers"])
+    assert not (ORDER_FUNCTIONS & state["functions"])
+    assert state["triggers"] >= CATALOG_TRIGGERS | INVENTORY_TRIGGERS
+    assert state["functions"] >= INVENTORY_FUNCTIONS
+    sequences = _sequences(temp_db_url)
+    assert not (ORDER_SEQUENCES & sequences)
+    assert sequences >= INVENTORY_SEQUENCES
+    assert state["counts"]["permissions"] == 34
+    # products_integrity_check is restored to its Etapa 4 version; orders.create description too.
+    source = _products_function_source(temp_db_url)
+    assert "FROM receipt_lines" in source
+    assert "FROM order_lines" not in source and "FROM picking_lines" not in source
+    description = _scalar(
+        temp_db_url, "SELECT description FROM permissions WHERE code = 'orders.create'"
+    )
+    assert description == "Crear pedidos"
+
+    # A second step down removes warehouses/receipts/inventory (Etapa 4); Etapas 2-3 stay.
+    _flask_db(temp_db_url, "downgrade")
+    state = _state(temp_db_url)
     assert not (INVENTORY_TABLES & state["tables"])
     assert state["tables"] >= EXPECTED_TABLES | CATALOG_TABLES
     assert not (INVENTORY_TRIGGERS & state["triggers"])

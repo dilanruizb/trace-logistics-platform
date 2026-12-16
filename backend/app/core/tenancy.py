@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import false
+from sqlalchemy import false, or_
 
 from app.core.errors import ForbiddenError, NotFoundError
 from app.core.permissions import ALL, AuthContext
@@ -75,3 +75,23 @@ def scope_violation(message: str | None = None) -> ForbiddenError:
         message or "No tiene permisos sobre el cliente indicado.",
         code=CUSTOMER_SCOPE_VIOLATION,
     )
+
+
+def apply_customer_or_shared_filter(
+    stmt: Any, column: Any, ctx: AuthContext, permission: str
+) -> Any:
+    """Like ``apply_customer_filter`` but rows with ``column IS NULL`` (shared/general data such as
+    general categories) are visible to anyone holding ``permission`` in any scope."""
+    allowed = customer_scope(ctx, permission)
+    if allowed is None:
+        return stmt
+    if not allowed:
+        return stmt.where(column.is_(None))
+    return stmt.where(or_(column.is_(None), column.in_(allowed)))
+
+
+def can_read_shared(ctx: AuthContext, permission: str, customer_id: uuid.UUID | None) -> bool:
+    """Read access to a row that may be shared (``customer_id`` NULL)."""
+    if customer_id is None:
+        return ctx.has(permission)
+    return ctx.can_access(permission, customer_id)

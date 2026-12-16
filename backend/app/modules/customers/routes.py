@@ -9,6 +9,10 @@ from flask_smorest import Blueprint
 from app.core.permissions import current_auth, require_permission
 from app.modules.customers import services
 from app.modules.customers.schemas import (
+    ContactCreateSchema,
+    ContactListQuerySchema,
+    ContactSchema,
+    ContactUpdateSchema,
     CustomerCreateSchema,
     CustomerListQuerySchema,
     CustomerPageSchema,
@@ -68,3 +72,30 @@ class CustomerEnable(MethodView):
     def post(self, customer_id):
         """Reactivar cliente"""
         return services.set_customer_active(current_auth(), customer_id, True)
+
+
+@blp.route("/<uuid:customer_id>/contacts")
+class CustomerContacts(MethodView):
+    @require_permission("customers.read")
+    @blp.arguments(ContactListQuerySchema, location="query", unknown=ma.RAISE)
+    @blp.response(200, ContactSchema(many=True))
+    def get(self, args, customer_id):
+        """Contactos del cliente"""
+        return services.list_contacts(current_auth(), customer_id, args)
+
+    @require_permission("customers.update")
+    @blp.arguments(ContactCreateSchema)
+    @blp.response(201, ContactSchema)
+    def post(self, data, customer_id):
+        """Agregar contacto (marcarlo principal desmarca al anterior)"""
+        return services.create_contact(current_auth(), customer_id, data)
+
+
+@blp.route("/<uuid:customer_id>/contacts/<uuid:contact_id>")
+class CustomerContactById(MethodView):
+    @require_permission("customers.update")
+    @blp.arguments(ContactUpdateSchema)
+    @blp.response(200, ContactSchema)
+    def patch(self, data, customer_id, contact_id):
+        """Modificar, activar o desactivar un contacto"""
+        return services.update_contact(current_auth(), customer_id, contact_id, data)

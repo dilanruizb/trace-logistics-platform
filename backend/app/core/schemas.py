@@ -75,3 +75,34 @@ def like_pattern(term: str) -> str:
     """Escape LIKE wildcards in a user search term (use with ``escape='\\\\'``)."""
     escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
+
+
+class UserRefSchema(ma.Schema):
+    """Minimal user reference used by audit fields."""
+
+    id = ma.fields.UUID(required=True)
+    full_name = ma.fields.Function(
+        lambda user: f"{user.first_name} {user.last_name}".strip(), required=True
+    )
+
+
+class AuditFieldsSchema(ma.Schema):
+    """created/updated timestamps and users (``AuditUserMixin`` + ``TimestampMixin``)."""
+
+    created_at = ma.fields.DateTime(required=True)
+    updated_at = ma.fields.DateTime(required=True)
+    created_by = ma.fields.Nested(UserRefSchema, allow_none=True, required=True)
+    updated_by = ma.fields.Nested(UserRefSchema, allow_none=True, required=True)
+
+
+class NullableText(TrimmedString):
+    """Optional text: surrounding whitespace stripped and blank strings loaded as ``None``."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_none", True)
+        super().__init__(**kwargs)
+
+    def deserialize(self, value: Any, attr: str | None = None, data: Any = None, **kwargs: Any):
+        if isinstance(value, str) and not value.strip():
+            value = None
+        return super().deserialize(value, attr, data, **kwargs)

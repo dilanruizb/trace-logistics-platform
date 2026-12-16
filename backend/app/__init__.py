@@ -71,7 +71,12 @@ def create_app(config_name: str | None = None) -> Flask:
 def _register_blueprints(api) -> None:
     from app.core.health import blp as health_blp
     from app.modules.auth.routes import blp as auth_blp
+    from app.modules.categories.routes import blp as categories_blp
     from app.modules.customers.routes import blp as customers_blp
+    from app.modules.lots.routes import blp as lots_blp
+    from app.modules.lots.routes import serials_blp
+    from app.modules.products.routes import blp as products_blp
+    from app.modules.products.routes import identifiers_blp
     from app.modules.roles.routes import blp as roles_blp
     from app.modules.roles.routes import permissions_blp
     from app.modules.users.routes import blp as users_blp
@@ -82,3 +87,8 @@ def _register_blueprints(api) -> None:
     api.register_blueprint(roles_blp, url_prefix="/api/v1/roles")
     api.register_blueprint(permissions_blp, url_prefix="/api/v1/permissions")
     api.register_blueprint(customers_blp, url_prefix="/api/v1/customers")
+    api.register_blueprint(categories_blp, url_prefix="/api/v1/categories")
+    api.register_blueprint(products_blp, url_prefix="/api/v1/products")
+    api.register_blueprint(identifiers_blp, url_prefix="/api/v1/identifiers")
+    api.register_blueprint(lots_blp, url_prefix="/api/v1/lots")
+    api.register_blueprint(serials_blp, url_prefix="/api/v1/serials")

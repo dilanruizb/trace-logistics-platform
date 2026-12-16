@@ -16,15 +16,16 @@ mongo_cli = AppGroup("mongo", help="Mantenimiento de MongoDB.")
 
 @seed_cli.command("demo")
 def seed_demo_command() -> None:
-    """Crea clientes, usuarios y roles de demo (idempotente)."""
+    """Crea clientes, usuarios, roles y catálogo de demo (idempotente; sin existencias)."""
     if current_app.config["APP_ENV"] == "production":
         raise click.ClickException("El seed de demo está deshabilitado en producción.")
     password = current_app.config.get("SEED_DEMO_PASSWORD")
     if not password:
         raise click.ClickException("Defina SEED_DEMO_PASSWORD.")
-    from app.seeds import seed_demo
+    from app.seeds import seed_catalog_demo, seed_demo
 
     created = seed_demo(password)
+    created.update(seed_catalog_demo())
     click.echo(
         "Seed demo aplicado: " + ", ".join(f"{key}={value}" for key, value in created.items())
     )

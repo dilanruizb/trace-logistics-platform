@@ -29,6 +29,8 @@ class Lot(UUIDPrimaryKeyMixin, TimestampMixin, AuditUserMixin, db.Model):
             ondelete="RESTRICT",
             onupdate="CASCADE",
         ),
+        # Target of the (lot_id, product_id) FKs of receipts and inventory (Etapa 4).
+        sa.UniqueConstraint("id", "product_id", name="uq_product_lots_id_product_id"),
         sa.Index(
             "uq_product_lots_product_code", "product_id", sa.text("upper(lot_code)"), unique=True
         ),
@@ -71,6 +73,8 @@ class Serial(UUIDPrimaryKeyMixin, TimestampMixin, AuditUserMixin, db.Model):
             ondelete="RESTRICT",
             onupdate="CASCADE",
         ),
+        # Target of the (serial_id, product_id) FKs of receipts and inventory (Etapa 4).
+        sa.UniqueConstraint("id", "product_id", name="uq_product_serials_id_product_id"),
         sa.Index(
             "uq_product_serials_product_number",
             "product_id",

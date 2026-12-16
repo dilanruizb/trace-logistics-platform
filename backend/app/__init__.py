@@ -21,12 +21,20 @@ def create_app(config_name: str | None = None) -> Flask:
     ``config_name`` is one of ``development``, ``testing`` or ``production``;
     when omitted, ``APP_ENV`` is used.
     """
+    from app.cli import register_cli
     from app.core.config import get_config
     from app.core.errors import register_error_handlers, register_jwt_handlers
+    from app.core.logging import configure_logging
     from app.extensions import api, cors, db, jwt, migrate, mongo
 
     app = Flask(__name__)
     app.config.from_object(get_config(config_name))
+    configure_logging(app)
+    if app.config["TRUSTED_PROXY_COUNT"] > 0:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+
+        count = app.config["TRUSTED_PROXY_COUNT"]
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=count, x_proto=count)  # type: ignore[method-assign]
 
     # Register models so metadata (and Alembic autogenerate) sees every table.
     from app import models  # noqa: F401
@@ -39,12 +47,17 @@ def create_app(config_name: str | None = None) -> Flask:
         app,
         resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}},
         supports_credentials=True,
+        expose_headers=["X-Request-ID", "Retry-After"],
     )
     api.init_app(app)
+    api.spec.components.security_scheme(
+        "bearerAuth", {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+    )
 
     register_error_handlers(app)
     register_jwt_handlers(jwt)
     _register_blueprints(api)
+    register_cli(app)
 
     @app.after_request
     def _set_security_headers(response):
@@ -57,5 +70,15 @@ def create_app(config_name: str | None = None) -> Flask:
 
 def _register_blueprints(api) -> None:
     from app.core.health import blp as health_blp
+    from app.modules.auth.routes import blp as auth_blp
+    from app.modules.customers.routes import blp as customers_blp
+    from app.modules.roles.routes import blp as roles_blp
+    from app.modules.roles.routes import permissions_blp
+    from app.modules.users.routes import blp as users_blp
 
     api.register_blueprint(health_blp, url_prefix="/api/v1/health")
+    api.register_blueprint(auth_blp, url_prefix="/api/v1/auth")
+    api.register_blueprint(users_blp, url_prefix="/api/v1/users")
+    api.register_blueprint(roles_blp, url_prefix="/api/v1/roles")
+    api.register_blueprint(permissions_blp, url_prefix="/api/v1/permissions")
+    api.register_blueprint(customers_blp, url_prefix="/api/v1/customers")

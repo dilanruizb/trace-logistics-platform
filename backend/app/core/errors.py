@@ -8,11 +8,13 @@ Every error leaves the API with the same shape::
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import marshmallow as ma
 from flask import current_app, jsonify
 from flask_smorest import Api
+from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import HTTPException, InternalServerError
 
 if TYPE_CHECKING:
@@ -37,10 +39,12 @@ class AppError(Exception):
         code: str | None = None,
         details: dict[str, Any] | None = None,
         status_code: int | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         self.message = message or self.message
         self.code = code or self.code
         self.details = details or {}
+        self.headers = headers or {}
         if status_code is not None:
             self.status_code = status_code
         super().__init__(self.message)
@@ -50,6 +54,12 @@ class ValidationError(AppError):
     status_code = 422
     code = "validation_error"
     message = "Los datos enviados no son válidos."
+
+
+class UnauthorizedError(AppError):
+    status_code = 401
+    code = "authorization_required"
+    message = "Autenticación requerida."
 
 
 class ForbiddenError(AppError):
@@ -68,6 +78,77 @@ class ConflictError(AppError):
     status_code = 409
     code = "conflict"
     message = "La operación entra en conflicto con el estado actual del recurso."
+
+
+class TooManyRequestsError(AppError):
+    status_code = 429
+    code = "too_many_requests"
+    message = "Demasiadas solicitudes. Intente nuevamente más tarde."
+
+
+# --------------------------------------------------------------------------- #
+# Database integrity errors -> unified error shape (never a 500)
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class ConstraintError:
+    status_code: int
+    code: str
+    message: str
+    field: str | None = None
+
+
+CONFLICT_MESSAGE = "La operación entra en conflicto con el estado actual del recurso."
+
+# Specific constraints registered by modules (constraint name -> client error).
+_CONSTRAINT_ERRORS: dict[str, ConstraintError] = {}
+
+# Fallback by SQLSTATE class.
+_SQLSTATE_ERRORS: dict[str, ConstraintError] = {
+    "23505": ConstraintError(409, "duplicate_value", "Ya existe un registro con esos datos."),
+    "23503": ConstraintError(
+        409, "reference_conflict", "La operación viola una referencia entre registros."
+    ),
+    "23514": ConstraintError(422, "constraint_violation", "Los datos no cumplen las reglas."),
+    "23502": ConstraintError(422, "validation_error", "Falta un dato obligatorio."),
+    "23P01": ConstraintError(409, "conflict", CONFLICT_MESSAGE),
+}
+
+
+def register_constraint_error(
+    constraint_name: str,
+    status_code: int,
+    code: str,
+    message: str,
+    *,
+    field: str | None = None,
+) -> None:
+    """Map a database constraint (by name) to a specific client-facing error."""
+    _CONSTRAINT_ERRORS[constraint_name] = ConstraintError(status_code, code, message, field)
+
+
+def integrity_error_to_app_error(error: IntegrityError) -> AppError:
+    """Translate a SQLAlchemy ``IntegrityError`` (PostgreSQL/psycopg) to an ``AppError``.
+
+    Only the constraint name and SQLSTATE reach the client; never the SQL or row values.
+    """
+    orig = getattr(error, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    diag = getattr(orig, "diag", None)
+    constraint = getattr(diag, "constraint_name", None)
+
+    mapped = _CONSTRAINT_ERRORS.get(constraint or "")
+    if mapped is None:
+        mapped = _SQLSTATE_ERRORS.get(
+            sqlstate or "", ConstraintError(409, "conflict", CONFLICT_MESSAGE)
+        )
+    details: dict[str, Any] = {}
+    if constraint:
+        details["constraint"] = constraint
+    if mapped.field:
+        details["errors"] = {"json": {mapped.field: [mapped.message]}}
+    return AppError(
+        mapped.message, code=mapped.code, details=details, status_code=mapped.status_code
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -175,7 +256,23 @@ class TraceApi(Api):
 def register_error_handlers(app: Flask) -> None:
     @app.errorhandler(AppError)
     def handle_app_error(error: AppError):
-        return error_response(error.status_code, error.code, error.message, error.details)
+        return error_response(
+            error.status_code, error.code, error.message, error.details, error.headers
+        )
+
+    @app.errorhandler(IntegrityError)
+    def handle_integrity_error(error: IntegrityError):
+        from app.extensions import db
+
+        db.session.rollback()
+        app_error = integrity_error_to_app_error(error)
+        current_app.logger.info(
+            "Integrity error translated",
+            extra={"error_code": app_error.code, "constraint": app_error.details.get("constraint")},
+        )
+        return error_response(
+            app_error.status_code, app_error.code, app_error.message, app_error.details
+        )
 
     @app.errorhandler(HTTPException)
     def handle_http_exception(error: HTTPException):

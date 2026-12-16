@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { LoaderCircle } from "lucide-react"
 import { useMemo, useState } from "react"
-import { useForm } from "react-hook-form"
+import { useForm, useWatch } from "react-hook-form"
 
 import {
   FieldMessage,
@@ -27,6 +27,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form"
+import { useCanReleaseLots } from "@/features/lots/use-lots"
 import { ProductPicker } from "@/features/products/product-picker"
 import {
   SERIAL_CODE_FIELDS,
@@ -35,14 +36,15 @@ import {
   type SerialFormInput,
   type SerialFormValues,
 } from "@/features/serials/serial-schema"
+import { isSerialHoldRelease, serialStatusTargets } from "@/features/serials/serial-status"
 import { useSaveSerial } from "@/features/serials/use-serials"
 import { optionsFrom, SERIAL_STATUS_LABELS } from "@/lib/catalog-labels"
 import { applyApiErrors } from "@/lib/form-errors"
 import { changedFields } from "@/lib/zod-helpers"
 import type { Product } from "@/types/products"
-import { SERIAL_STATUSES, type Serial } from "@/types/serials"
+import { SERIAL_STATUSES, type Serial, type SerialUpdate } from "@/types/serials"
 
-const STATUS_OPTIONS = optionsFrom(SERIAL_STATUS_LABELS, SERIAL_STATUSES)
+const ALL_STATUS_OPTIONS = optionsFrom(SERIAL_STATUS_LABELS, SERIAL_STATUSES)
 
 function SerialForm({
   serial,
@@ -55,7 +57,14 @@ function SerialForm({
 }) {
   const [formError, setFormError] = useState<string | null>(null)
   const [product, setProduct] = useState<Product | null>(fixedProduct ?? null)
-  const schema = useMemo(() => serialSchema(!serial), [serial])
+  const canRelease = useCanReleaseLots()
+  const schema = useMemo(() => serialSchema(!serial, serial?.status), [serial])
+  // Sin `lots.release` no se ofrece reactivar una serie bloqueada.
+  const statusOptions = useMemo(() => {
+    if (!serial) return ALL_STATUS_OPTIONS
+    const allowed = new Set([serial.status, ...serialStatusTargets(serial.status, canRelease)])
+    return ALL_STATUS_OPTIONS.filter((option) => allowed.has(option.value))
+  }, [serial, canRelease])
   const form = useForm<SerialFormInput, unknown, SerialFormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -63,15 +72,24 @@ function SerialForm({
       serial_number: serial?.serial_number ?? "",
       status: serial?.status ?? "ACTIVE",
       notes: serial?.notes ?? "",
+      status_reason: "",
     },
   })
   const save = useSaveSerial()
+  const selectedStatus = useWatch({ control: form.control, name: "status" })
+  const reactivating = serial !== undefined && isSerialHoldRelease(serial.status, selectedStatus)
 
   const onSubmit = form.handleSubmit(async (values) => {
     setFormError(null)
     try {
       if (serial) {
-        const body = changedFields(serial, { status: values.status, notes: values.notes })
+        const body: SerialUpdate = changedFields(serial, {
+          status: values.status,
+          notes: values.notes,
+        })
+        if (isSerialHoldRelease(serial.status, values.status)) {
+          body.status_reason = values.status_reason
+        }
         if (Object.keys(body).length > 0) await save.mutateAsync({ id: serial.id, body })
       } else {
         await save.mutateAsync({
@@ -154,9 +172,20 @@ function SerialForm({
             name="status"
             label="Estado"
             required
-            options={STATUS_OPTIONS}
+            options={statusOptions}
           />
         </div>
+        {reactivating && (
+          <TextareaField
+            control={form.control}
+            name="status_reason"
+            label="Motivo de la reactivación"
+            required
+            rows={2}
+            placeholder="Entre 5 y 500 caracteres."
+            description="Pasar a activa una serie bloqueada queda registrado en la auditoría."
+          />
+        )}
         <TextareaField control={form.control} name="notes" label="Observaciones" rows={2} />
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>

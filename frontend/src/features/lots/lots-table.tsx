@@ -19,10 +19,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { LOT_STATUS_ACTIONS } from "@/features/lots/lot-status"
+import { isLotReactivation, LOT_STATUS_ACTIONS, lotStatusTargets } from "@/features/lots/lot-status"
 import { formatPlainDate } from "@/lib/catalog-labels"
 import { cn } from "@/lib/utils"
-import { LOT_STATUSES, type Lot, type LotStatus } from "@/types/lots"
+import type { Lot, LotStatus } from "@/types/lots"
 
 interface LotsTableProps {
   lots: Lot[]
@@ -31,6 +31,8 @@ interface LotsTableProps {
   /** Oculta las columnas de producto y cliente (vista dentro del producto). */
   hideProduct?: boolean
   canManage: boolean
+  /** Permiso para reactivar lotes bloqueados o en cuarentena (`lots.release`). */
+  canRelease: boolean
   onEdit: (lot: Lot) => void
   onStatus: (lot: Lot, status: LotStatus) => void
 }
@@ -41,6 +43,7 @@ export function LotsTable({
   stale,
   hideProduct,
   canManage,
+  canRelease,
   onEdit,
   onStatus,
 }: LotsTableProps) {
@@ -121,7 +124,7 @@ export function LotsTable({
                         Editar
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
-                      {LOT_STATUSES.filter((status) => status !== lot.status).map((status) => (
+                      {lotStatusTargets(lot.status, canRelease).map((status) => (
                         <DropdownMenuItem
                           key={status}
                           variant={
@@ -131,7 +134,9 @@ export function LotsTable({
                           }
                           onSelect={() => onStatus(lot, status)}
                         >
-                          {LOT_STATUS_ACTIONS[status]}
+                          {isLotReactivation(lot.status, status)
+                            ? "Reactivar"
+                            : LOT_STATUS_ACTIONS[status]}
                         </DropdownMenuItem>
                       ))}
                     </DropdownMenuContent>

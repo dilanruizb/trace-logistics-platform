@@ -1,5 +1,11 @@
 import {
+  ArrowRightLeft,
   BadgeCheck,
+  BookmarkCheck,
+  ClipboardCheck,
+  FileWarning,
+  History,
+  MapPin,
   Boxes,
   Building2,
   ChartColumn,
@@ -34,6 +40,8 @@ export interface NavItem {
    * autenticado. Ocultar el ítem es solo una ayuda visual: el backend autoriza cada endpoint.
    */
   permission?: PermissionCode
+  /** Solo para usuarios internos (los usuarios de cliente no lo ven aunque tengan el permiso). */
+  internalOnly?: boolean
 }
 
 export interface NavSection {
@@ -60,14 +68,47 @@ export const navigation: NavSection[] = [
       },
       { label: "Lotes", icon: Layers, to: "/lotes", permission: "products.read" },
       { label: "Series", icon: Hash, to: "/series", permission: "products.read" },
-      { label: "Depósitos", icon: Warehouse, permission: "inventory.read" },
+      {
+        label: "Depósitos",
+        icon: Warehouse,
+        to: "/depositos",
+        permission: "warehouses.read",
+        internalOnly: true,
+      },
+      {
+        label: "Ubicaciones",
+        icon: MapPin,
+        to: "/ubicaciones",
+        permission: "warehouses.read",
+        internalOnly: true,
+      },
     ],
   },
   {
     title: "Operación",
     items: [
-      { label: "Recepciones", icon: PackageCheck, permission: "receipts.create" },
-      { label: "Inventario", icon: Boxes, permission: "inventory.read" },
+      {
+        label: "Órdenes de recepción",
+        icon: ClipboardCheck,
+        to: "/ordenes-recepcion",
+        permission: "receipts.read",
+      },
+      { label: "Recepciones", icon: PackageCheck, to: "/recepciones", permission: "receipts.read" },
+      {
+        label: "Discrepancias",
+        icon: FileWarning,
+        to: "/discrepancias",
+        permission: "receipts.read",
+      },
+      { label: "Inventario", icon: Boxes, to: "/inventario", permission: "inventory.read" },
+      { label: "Movimientos", icon: History, to: "/movimientos", permission: "inventory.read" },
+      {
+        label: "Transferencias",
+        icon: ArrowRightLeft,
+        to: "/transferencias",
+        permission: "inventory.read",
+      },
+      { label: "Reservas", icon: BookmarkCheck, to: "/reservas", permission: "inventory.read" },
       { label: "Pedidos", icon: ClipboardList, permission: "orders.create" },
       { label: "Preparación", icon: PackageOpen, permission: "inventory.move" },
       { label: "Despachos", icon: Truck, permission: "shipments.read" },
@@ -92,15 +133,22 @@ export const navigation: NavSection[] = [
   },
 ]
 
-/** Devuelve las secciones con los ítems visibles para los permisos dados (sin secciones vacías). */
+/**
+ * Devuelve las secciones con los ítems visibles para los permisos dados (sin secciones vacías).
+ * `isExternal` oculta los ítems solo para usuarios internos.
+ */
 export function filterNavigation(
   sections: readonly NavSection[],
-  canSee: (permission: PermissionCode) => boolean
+  canSee: (permission: PermissionCode) => boolean,
+  { isExternal = false }: { isExternal?: boolean } = {}
 ): NavSection[] {
   return sections
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => !item.permission || canSee(item.permission)),
+      items: section.items.filter(
+        (item) =>
+          (!item.permission || canSee(item.permission)) && !(isExternal && item.internalOnly)
+      ),
     }))
     .filter((section) => section.items.length > 0)
 }

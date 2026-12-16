@@ -40,10 +40,14 @@ export interface LotCreate {
   notes?: string | null
 }
 
-/** Cuerpo de `PATCH /lots/{id}` (no el código). */
+/**
+ * Cuerpo de `PATCH /lots/{id}` (no el código). Pasar de `BLOCKED`/`QUARANTINE` a `ACTIVE` es una
+ * reactivación: exige el permiso `lots.release` y `status_reason` (5..500).
+ */
 export interface LotUpdate {
   manufactured_on?: string | null
   expires_on?: string | null
   status?: LotStatus
+  status_reason?: string
   notes?: string | null
 }

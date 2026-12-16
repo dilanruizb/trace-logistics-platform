@@ -1,6 +1,6 @@
 import type { FieldValues, Path, UseFormSetError } from "react-hook-form"
 
-import { describeApiError } from "@/lib/api-errors"
+import { describeApiError, knownApiErrorMessage } from "@/lib/api-errors"
 import { isApiError } from "@/services/api-client"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -42,8 +42,33 @@ export function apiFieldErrors(error: unknown): Record<string, string> {
   return result
 }
 
+/**
+ * Errores anidados del backend aplanados con rutas de punto (`{"lines": {"0": {"quantity":
+ * [...]}}}` ⇒ `"lines.0.quantity"`), como los nombres de campo de React Hook Form.
+ */
+export function flattenFieldErrors(value: unknown, prefix: string): Record<string, string> {
+  const result: Record<string, string> = {}
+  if (typeof value === "string") {
+    result[prefix] = value
+    return result
+  }
+  if (Array.isArray(value)) {
+    const message = firstMessage(value)
+    if (message) result[prefix] = message
+    return result
+  }
+  if (isRecord(value)) {
+    for (const [key, nested] of Object.entries(value)) {
+      Object.assign(result, flattenFieldErrors(nested, prefix ? `${prefix}.${key}` : key))
+    }
+  }
+  return result
+}
+
 /** Mensaje legible para mostrar como error general de un formulario. */
 export function describeMutationError(error: unknown): string {
+  const known = knownApiErrorMessage(error)
+  if (known) return known
   if (isApiError(error) && error.status === 403) {
     return error.code === "customer_scope_violation"
       ? "No tenés acceso a ese cliente."
@@ -55,9 +80,24 @@ export function describeMutationError(error: unknown): string {
   return describeApiError(error)
 }
 
+function rawErrors(error: { details: Record<string, unknown> }): Record<string, unknown> {
+  const errors = error.details.errors
+  if (!isRecord(errors)) return {}
+  return isRecord(errors.json) ? errors.json : errors
+}
+
+/** `lines.0.quantity` es conocido si se declaró `lines.*.quantity` (comodín de índice). */
+function isKnownPath(path: string, known: ReadonlySet<string>): boolean {
+  if (known.has(path)) return true
+  return known.has(path.replace(/\.\d+(?=\.|$)/g, ".*"))
+}
+
 interface ApplyOptions<T extends FieldValues> {
-  /** Campos del formulario a los que se pueden asignar errores del backend. */
-  fields: readonly Path<T>[]
+  /**
+   * Campos del formulario a los que se pueden asignar errores del backend. Para campos de
+   * listas se usa `*` como índice (`"lines.*.quantity"`).
+   */
+  fields: readonly (Path<T> | `${string}.*.${string}`)[]
   /** Códigos de error de negocio (409/422) que corresponden a un campo puntual. */
   codeFields?: Partial<Record<string, Path<T>>>
   /** Traducción de nombres de campo del backend a nombres del formulario. */
@@ -76,7 +116,7 @@ export function applyApiErrors<T extends FieldValues>(
   { fields, codeFields = {}, fieldAliases = {} }: ApplyOptions<T>
 ): string | null {
   if (!isApiError(error)) return describeMutationError(error)
-  const known = new Set<string>(fields)
+  const known = new Set<string>(fields as readonly string[])
   let assigned = 0
   let focused = false
   const leftovers: string[] = []
@@ -88,10 +128,27 @@ export function applyApiErrors<T extends FieldValues>(
   }
 
   const codeField = codeFields[error.code]
-  if (codeField && known.has(codeField)) assign(codeField, error.message)
+  if (codeField && known.has(codeField)) {
+    assign(codeField, knownApiErrorMessage(error) ?? error.message)
+  }
 
+  const raw = rawErrors(error)
   for (const [rawField, message] of Object.entries(apiFieldErrors(error))) {
     const field = (fieldAliases[rawField] ?? rawField) as Path<T>
+    // Errores anidados (p. ej. de una línea): se asignan a los campos de la línea si existen.
+    let nestedAssigned = false
+    if (isRecord(raw[rawField])) {
+      for (const [path, nestedMessage] of Object.entries(
+        flattenFieldErrors(raw[rawField], field)
+      )) {
+        const target = fieldAliases[path] ?? path
+        if (isKnownPath(target, known)) {
+          assign(target as Path<T>, nestedMessage)
+          nestedAssigned = true
+        }
+      }
+    }
+    if (nestedAssigned) continue
     if (known.has(field)) {
       if (field !== codeField) assign(field, message)
     } else {

@@ -2,10 +2,16 @@ import { Hash, Plus } from "lucide-react"
 import { useState } from "react"
 
 import { ConfirmDialog, type ConfirmRequest } from "@/components/confirm-dialog"
+import {
+  ReasonDialog,
+  type ReasonRequest,
+  type StatusChangeRequest,
+} from "@/components/reason-dialog"
 import { EmptyState, QueryError } from "@/components/data-states"
 import { PaginationBar } from "@/components/pagination-bar"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/features/auth/auth-context"
+import { useCanReleaseLots } from "@/features/lots/use-lots"
 import { SerialFormDialog } from "@/features/serials/serial-form-dialog"
 import { serialStatusRequest } from "@/features/serials/serial-status"
 import { SerialsTable } from "@/features/serials/serials-table"
@@ -27,6 +33,12 @@ export function ProductSerialsPanel({ product }: { product: Product }) {
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Serial | null>(null)
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
+  const [reason, setReason] = useState<ReasonRequest | null>(null)
+  const canRelease = useCanReleaseLots()
+  const openStatusChange = (change: StatusChangeRequest) => {
+    if (change.kind === "reason") setReason(change.request)
+    else setConfirm(change.request)
+  }
   const items = data?.items ?? []
   const canCreate = canManage && product.tracking_type === "SERIAL"
 
@@ -62,9 +74,10 @@ export function ProductSerialsPanel({ product }: { product: Product }) {
             stale={isPlaceholderData}
             hideProduct
             canManage={canManage}
+            canRelease={canRelease}
             onEdit={setEditing}
             onStatus={(serial, next) =>
-              setConfirm(serialStatusRequest(serial, next, save.mutateAsync))
+              openStatusChange(serialStatusRequest(serial, next, save.mutateAsync))
             }
           />
         </div>
@@ -86,6 +99,7 @@ export function ProductSerialsPanel({ product }: { product: Product }) {
         serial={editing ?? undefined}
       />
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
+      <ReasonDialog request={reason} onClose={() => setReason(null)} />
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { useAuth } from "@/features/auth/auth-context"
 import { productsKeys } from "@/features/products/use-products"
 import { createLot, listLots, updateLot } from "@/services/lots"
 import type { LotCreate, LotListParams, LotUpdate } from "@/types/lots"
@@ -30,4 +31,13 @@ export function useSaveLot() {
         queryClient.invalidateQueries({ queryKey: productsKeys.all }),
       ]),
   })
+}
+
+/**
+ * Reactivar lotes (`BLOCKED`/`QUARANTINE` → `ACTIVE`) y series (`BLOCKED` → `ACTIVE`) exige un
+ * usuario interno con `lots.release`. Solo decide qué se ofrece: el backend vuelve a validarlo.
+ */
+export function useCanReleaseLots(): boolean {
+  const { hasPermission, user } = useAuth()
+  return user?.user_type === "internal" && hasPermission("lots.release")
 }

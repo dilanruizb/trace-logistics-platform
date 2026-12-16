@@ -36,3 +36,17 @@ export function RequirePermission({ permission, mode, children }: PermissionGate
   }
   return children
 }
+
+/**
+ * Protege una ruta solo para usuarios internos del operador logístico (p. ej. depósitos y
+ * ubicaciones): los usuarios de cliente van a `/403`. El backend aplica la misma regla.
+ */
+export function RequireInternal({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  const location = useLocation()
+
+  if (user?.user_type === "external") {
+    return <Navigate to="/403" replace state={{ from: location.pathname }} />
+  }
+  return children
+}

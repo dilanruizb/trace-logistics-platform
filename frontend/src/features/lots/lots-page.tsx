@@ -2,6 +2,11 @@ import { Layers, Plus } from "lucide-react"
 import { useState } from "react"
 
 import { ConfirmDialog, type ConfirmRequest } from "@/components/confirm-dialog"
+import {
+  ReasonDialog,
+  type ReasonRequest,
+  type StatusChangeRequest,
+} from "@/components/reason-dialog"
 import { EmptyState, QueryError } from "@/components/data-states"
 import { FilterSelect } from "@/components/filter-select"
 import { PageHeader } from "@/components/page-header"
@@ -15,7 +20,7 @@ import { useCustomerOptions, useCustomerScope } from "@/features/customers/use-c
 import { LotFormDialog } from "@/features/lots/lot-form-dialog"
 import { lotStatusRequest } from "@/features/lots/lot-status"
 import { LotsTable } from "@/features/lots/lots-table"
-import { useLots, useSaveLot } from "@/features/lots/use-lots"
+import { useCanReleaseLots, useLots, useSaveLot } from "@/features/lots/use-lots"
 import { useProducts } from "@/features/products/use-products"
 import { useListSearchParams } from "@/hooks/use-list-params"
 import { usePageClamp } from "@/hooks/use-page-clamp"
@@ -68,6 +73,12 @@ export function LotsPage() {
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Lot | null>(null)
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
+  const [reason, setReason] = useState<ReasonRequest | null>(null)
+  const canRelease = useCanReleaseLots()
+  const openStatusChange = (change: StatusChangeRequest) => {
+    if (change.kind === "reason") setReason(change.request)
+    else setConfirm(change.request)
+  }
 
   usePageClamp(data, isPlaceholderData, list.page, (page) => update({ page }))
 
@@ -173,8 +184,11 @@ export function LotsPage() {
               loading={isPending}
               stale={isPlaceholderData}
               canManage={hasPermission("lots.manage")}
+              canRelease={canRelease}
               onEdit={setEditing}
-              onStatus={(lot, next) => setConfirm(lotStatusRequest(lot, next, save.mutateAsync))}
+              onStatus={(lot, next) =>
+                openStatusChange(lotStatusRequest(lot, next, save.mutateAsync))
+              }
             />
           )}
         </CardContent>
@@ -202,6 +216,7 @@ export function LotsPage() {
         lot={editing ?? undefined}
       />
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
+      <ReasonDialog request={reason} onClose={() => setReason(null)} />
     </div>
   )
 }

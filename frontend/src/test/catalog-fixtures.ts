@@ -8,6 +8,7 @@ import type { Customer } from "@/types/customers"
 import type { ProductIdentifier } from "@/types/identifiers"
 import type { Lot } from "@/types/lots"
 import type { Product } from "@/types/products"
+import type { Serial } from "@/types/serials"
 
 export const audit: AuditFields = {
   created_at: "2026-12-01T10:00:00Z",
@@ -113,6 +114,23 @@ export function makeLot(overrides: Partial<Lot> = {}): Lot {
     expires_on: "2027-11-01",
     is_expired: false,
     status: "ACTIVE",
+    notes: null,
+    ...audit,
+    ...overrides,
+  }
+}
+
+export function makeSerial(overrides: Partial<Serial> = {}): Serial {
+  return {
+    id: "s-1",
+    product_id: "p-1",
+    product_sku: "SKU-001",
+    product_name: "Agua mineral 500 ml",
+    customer_id: "c-1",
+    customer_name: "Distribuidora Norte S.A.",
+    serial_number: "NS-0001",
+    status: "ACTIVE",
+    registered_at: "2026-12-01T10:00:00Z",
     notes: null,
     ...audit,
     ...overrides,

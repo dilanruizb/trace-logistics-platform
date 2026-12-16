@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { LoaderCircle } from "lucide-react"
 import { useMemo, useState } from "react"
-import { useForm } from "react-hook-form"
+import { useForm, useWatch } from "react-hook-form"
 
 import {
   FieldMessage,
@@ -34,15 +34,16 @@ import {
   type LotFormInput,
   type LotFormValues,
 } from "@/features/lots/lot-schema"
-import { useSaveLot } from "@/features/lots/use-lots"
+import { isLotHoldRelease, lotStatusTargets } from "@/features/lots/lot-status"
+import { useCanReleaseLots, useSaveLot } from "@/features/lots/use-lots"
 import { ProductPicker } from "@/features/products/product-picker"
 import { LOT_STATUS_LABELS, optionsFrom } from "@/lib/catalog-labels"
 import { applyApiErrors } from "@/lib/form-errors"
 import { changedFields } from "@/lib/zod-helpers"
-import { LOT_STATUSES, type Lot } from "@/types/lots"
+import { LOT_STATUSES, type Lot, type LotUpdate } from "@/types/lots"
 import type { Product } from "@/types/products"
 
-const STATUS_OPTIONS = optionsFrom(LOT_STATUS_LABELS, LOT_STATUSES)
+const ALL_STATUS_OPTIONS = optionsFrom(LOT_STATUS_LABELS, LOT_STATUSES)
 
 interface LotFormDialogProps {
   open: boolean
@@ -65,10 +66,17 @@ function LotForm({
   const [formError, setFormError] = useState<string | null>(null)
   const [product, setProduct] = useState<Product | null>(fixedProduct ?? null)
   const requiresExpiration = !lot && (product?.requires_expiration ?? false)
+  const canRelease = useCanReleaseLots()
   const schema = useMemo(
-    () => lotSchema({ creating: !lot, requiresExpiration }),
+    () => lotSchema({ creating: !lot, requiresExpiration, currentStatus: lot?.status }),
     [lot, requiresExpiration]
   )
+  // Sin `lots.release` no se ofrece reactivar un lote bloqueado o en cuarentena.
+  const statusOptions = useMemo(() => {
+    if (!lot) return ALL_STATUS_OPTIONS
+    const allowed = new Set([lot.status, ...lotStatusTargets(lot.status, canRelease)])
+    return ALL_STATUS_OPTIONS.filter((option) => allowed.has(option.value))
+  }, [lot, canRelease])
   const form = useForm<LotFormInput, unknown, LotFormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -78,9 +86,12 @@ function LotForm({
       expires_on: lot?.expires_on ?? "",
       status: lot?.status ?? "ACTIVE",
       notes: lot?.notes ?? "",
+      status_reason: "",
     },
   })
   const save = useSaveLot()
+  const selectedStatus = useWatch({ control: form.control, name: "status" })
+  const reactivating = lot !== undefined && isLotHoldRelease(lot.status, selectedStatus)
 
   const onSubmit = form.handleSubmit(async (values) => {
     setFormError(null)
@@ -92,7 +103,8 @@ function LotForm({
     }
     try {
       if (lot) {
-        const body = changedFields(lot, editable)
+        const body: LotUpdate = changedFields(lot, editable)
+        if (isLotHoldRelease(lot.status, values.status)) body.status_reason = values.status_reason
         if (Object.keys(body).length > 0) await save.mutateAsync({ id: lot.id, body })
       } else {
         await save.mutateAsync({
@@ -162,7 +174,7 @@ function LotForm({
             name="status"
             label="Estado"
             required
-            options={STATUS_OPTIONS}
+            options={statusOptions}
           />
           <TextField
             control={form.control}
@@ -179,6 +191,17 @@ function LotForm({
             description={requiresExpiration ? "Obligatoria para este producto." : undefined}
           />
         </div>
+        {reactivating && (
+          <TextareaField
+            control={form.control}
+            name="status_reason"
+            label="Motivo de la reactivación"
+            required
+            rows={2}
+            placeholder="Entre 5 y 500 caracteres."
+            description="Pasar a activo un lote bloqueado o en cuarentena queda registrado en la auditoría."
+          />
+        )}
         <TextareaField control={form.control} name="notes" label="Observaciones" rows={2} />
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>

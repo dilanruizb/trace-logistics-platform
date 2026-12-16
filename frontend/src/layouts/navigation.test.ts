@@ -18,8 +18,8 @@ describe("filterNavigation", () => {
     expect(visibleLabels([...PERMISSION_CODES])).toEqual(all)
   })
 
-  it("PICKER (products.read, inventory.read) no ve Usuarios ni Clientes", () => {
-    const labels = visibleLabels(["products.read", "inventory.read"])
+  it("PICKER (products.read, inventory.read, warehouses.read) no ve Usuarios ni Clientes", () => {
+    const labels = visibleLabels(["products.read", "inventory.read", "warehouses.read"])
     expect(labels).toContain("Productos")
     expect(labels).toContain("Inventario")
     expect(labels).toContain("Depósitos")
@@ -32,9 +32,24 @@ describe("filterNavigation", () => {
     const byLabel = new Map(navigation.flatMap((s) => s.items).map((i) => [i.label, i.permission]))
     expect(byLabel.get("Pedidos")).toBe("orders.create")
     expect(byLabel.get("Preparación")).toBe("inventory.move")
-    expect(byLabel.get("Depósitos")).toBe("inventory.read")
+    expect(byLabel.get("Depósitos")).toBe("warehouses.read")
+    expect(byLabel.get("Ubicaciones")).toBe("warehouses.read")
+    expect(byLabel.get("Recepciones")).toBe("receipts.read")
+    expect(byLabel.get("Discrepancias")).toBe("receipts.read")
+    expect(byLabel.get("Movimientos")).toBe("inventory.read")
     expect(byLabel.get("Usuarios")).toBe("users.read")
     expect(byLabel.get("Clientes")).toBe("customers.read")
+  })
+
+  it("oculta depósitos y ubicaciones a los usuarios de cliente aunque tengan el permiso", () => {
+    const set = new Set<string>(["warehouses.read", "inventory.read", "receipts.read"])
+    const labels = filterNavigation(navigation, (p) => set.has(p), { isExternal: true }).flatMap(
+      (s) => s.items.map((i) => i.label)
+    )
+    expect(labels).not.toContain("Depósitos")
+    expect(labels).not.toContain("Ubicaciones")
+    expect(labels).toContain("Inventario")
+    expect(labels).toContain("Recepciones")
   })
 
   it("elimina las secciones que quedan vacías", () => {

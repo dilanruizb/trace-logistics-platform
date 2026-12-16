@@ -102,14 +102,17 @@ async function send(
   method: HttpMethod,
   path: string,
   options: RequestOptions,
-  token: string | null
+  token: string | null,
+  binary = false
 ): Promise<RawResponse> {
   const { body, headers, ...init } = options
   delete (init as RequestOptions).acceptStatuses
   delete (init as RequestOptions).auth
   const requestHeaders = new Headers(headers)
-  requestHeaders.set("Accept", "application/json")
-  if (body !== undefined) requestHeaders.set("Content-Type", "application/json")
+  if (!requestHeaders.has("Accept")) requestHeaders.set("Accept", "application/json")
+  // `FormData` (multipart): el navegador define el Content-Type con su boundary.
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData
+  if (body !== undefined && !isForm) requestHeaders.set("Content-Type", "application/json")
   if (token) requestHeaders.set("Authorization", `Bearer ${token}`)
 
   let response: Response
@@ -120,7 +123,7 @@ async function send(
       ...init,
       method,
       headers: requestHeaders,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     })
   } catch (error) {
     // Las cancelaciones (TanStack Query, navegación) se propagan tal cual.
@@ -134,6 +137,8 @@ async function send(
   }
 
   if (response.status === 204) return { response, text: "", payload: undefined }
+  // Descargas binarias exitosas: el cuerpo lo lee quien pidió el archivo.
+  if (binary && response.ok) return { response, text: "", payload: undefined }
   const text = await response.text()
   return { response, text, payload: parseJson(text) }
 }
@@ -260,15 +265,17 @@ async function freshTokenAfter(staleToken: string): Promise<string> {
 // Cliente HTTP
 // ---------------------------------------------------------------------------------------------
 
-export async function apiRequest<T>(
+/** Envía con el access token y, ante un 401 por token vencido, renueva la sesión y reintenta. */
+async function sendAuthenticated(
   method: HttpMethod,
   path: string,
-  options: RequestOptions = {}
-): Promise<T> {
-  const { acceptStatuses = [], auth = true } = options
+  options: RequestOptions,
+  binary = false
+): Promise<RawResponse> {
+  const { auth = true } = options
   const token = auth ? getAccessToken() : null
 
-  let raw = await send(method, path, options, token)
+  let raw = await send(method, path, options, token, binary)
 
   if (token && raw.response.status === 401) {
     if (!REFRESHABLE_ERROR_CODES.has(errorCode(raw.payload) ?? "")) {
@@ -277,14 +284,68 @@ export async function apiRequest<T>(
       throw buildError(raw)
     }
     const nextToken = await freshTokenAfter(token)
-    raw = await send(method, path, options, nextToken)
+    raw = await send(method, path, options, nextToken, binary)
     if (raw.response.status === 401) {
       clearSession("expired")
       throw buildError(raw)
     }
   }
+  return raw
+}
 
+export async function apiRequest<T>(
+  method: HttpMethod,
+  path: string,
+  options: RequestOptions = {}
+): Promise<T> {
+  const { acceptStatuses = [] } = options
+  const raw = await sendAuthenticated(method, path, options)
   return finalize<T>(raw, acceptStatuses)
+}
+
+/** Archivo descargado de la API. */
+export interface DownloadedFile {
+  blob: Blob
+  /** Nombre indicado por `Content-Disposition`, o `null`. */
+  fileName: string | null
+}
+
+/** Nombre de archivo de una cabecera `Content-Disposition` (`filename*=UTF-8''…` o `filename="…"`). */
+export function fileNameFromDisposition(header: string | null): string | null {
+  if (!header) return null
+  const extended = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(header)
+  if (extended) {
+    try {
+      return decodeURIComponent(extended[1].trim().replace(/^"|"$/g, ""))
+    } catch {
+      // Codificación inválida: se intenta con `filename=`.
+    }
+  }
+  const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/.exec(header)
+  if (!plain) return null
+  return (plain[2] ?? plain[1]).trim() || null
+}
+
+/**
+ * Descarga autenticada (`GET` con el access token y renovación de sesión) de un archivo
+ * binario. Los errores llegan con el formato único de la API y se lanzan como `ApiError`.
+ */
+export async function apiDownload(
+  path: string,
+  options: { signal?: AbortSignal } = {}
+): Promise<DownloadedFile> {
+  const raw = await sendAuthenticated(
+    "GET",
+    path,
+    { signal: options.signal, headers: { Accept: "*/*" } },
+    true
+  )
+  if (!raw.response.ok) throw buildError(raw)
+  const blob = await raw.response.blob()
+  return {
+    blob,
+    fileName: fileNameFromDisposition(raw.response.headers.get("Content-Disposition")),
+  }
 }
 
 export const apiClient = {

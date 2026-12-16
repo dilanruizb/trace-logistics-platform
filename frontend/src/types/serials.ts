@@ -34,8 +34,12 @@ export interface SerialCreate {
   notes?: string | null
 }
 
-/** Cuerpo de `PATCH /serials/{id}`. */
+/**
+ * Cuerpo de `PATCH /serials/{id}`. Pasar de `BLOCKED` a `ACTIVE` es una reactivación: exige el
+ * permiso `lots.release` y `status_reason` (5..500).
+ */
 export interface SerialUpdate {
   status?: SerialStatus
+  status_reason?: string
   notes?: string | null
 }

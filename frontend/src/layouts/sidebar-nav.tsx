@@ -94,8 +94,10 @@ function DisabledItem({ item, collapsed }: { item: NavItem; collapsed: boolean }
 }
 
 export function SidebarNav({ collapsed = false, onNavigate }: SidebarNavProps) {
-  const { hasPermission } = useAuth()
-  const sections = filterNavigation(navigation, (permission) => hasPermission(permission))
+  const { hasPermission, user } = useAuth()
+  const sections = filterNavigation(navigation, (permission) => hasPermission(permission), {
+    isExternal: user?.user_type === "external",
+  })
 
   return (
     <nav aria-label="Navegación principal" className="flex flex-col gap-5">

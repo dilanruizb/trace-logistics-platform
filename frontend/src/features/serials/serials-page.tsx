@@ -2,6 +2,11 @@ import { Hash, Plus } from "lucide-react"
 import { useState } from "react"
 
 import { ConfirmDialog, type ConfirmRequest } from "@/components/confirm-dialog"
+import {
+  ReasonDialog,
+  type ReasonRequest,
+  type StatusChangeRequest,
+} from "@/components/reason-dialog"
 import { EmptyState, QueryError } from "@/components/data-states"
 import { FilterSelect } from "@/components/filter-select"
 import { PageHeader } from "@/components/page-header"
@@ -12,6 +17,7 @@ import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import { useAuth } from "@/features/auth/auth-context"
 import { Can } from "@/features/auth/can"
 import { useCustomerOptions, useCustomerScope } from "@/features/customers/use-customers"
+import { useCanReleaseLots } from "@/features/lots/use-lots"
 import { useProducts } from "@/features/products/use-products"
 import { SerialFormDialog } from "@/features/serials/serial-form-dialog"
 import { serialStatusRequest } from "@/features/serials/serial-status"
@@ -58,6 +64,12 @@ export function SerialsPage() {
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Serial | null>(null)
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
+  const [reason, setReason] = useState<ReasonRequest | null>(null)
+  const canRelease = useCanReleaseLots()
+  const openStatusChange = (change: StatusChangeRequest) => {
+    if (change.kind === "reason") setReason(change.request)
+    else setConfirm(change.request)
+  }
 
   usePageClamp(data, isPlaceholderData, list.page, (page) => update({ page }))
 
@@ -156,9 +168,10 @@ export function SerialsPage() {
               loading={isPending}
               stale={isPlaceholderData}
               canManage={hasPermission("lots.manage")}
+              canRelease={canRelease}
               onEdit={setEditing}
               onStatus={(serial, next) =>
-                setConfirm(serialStatusRequest(serial, next, save.mutateAsync))
+                openStatusChange(serialStatusRequest(serial, next, save.mutateAsync))
               }
             />
           )}
@@ -187,6 +200,7 @@ export function SerialsPage() {
         serial={editing ?? undefined}
       />
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
+      <ReasonDialog request={reason} onClose={() => setReason(null)} />
     </div>
   )
 }

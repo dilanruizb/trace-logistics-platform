@@ -2,6 +2,11 @@ import { Layers, Plus } from "lucide-react"
 import { useState } from "react"
 
 import { ConfirmDialog, type ConfirmRequest } from "@/components/confirm-dialog"
+import {
+  ReasonDialog,
+  type ReasonRequest,
+  type StatusChangeRequest,
+} from "@/components/reason-dialog"
 import { EmptyState, QueryError } from "@/components/data-states"
 import { PaginationBar } from "@/components/pagination-bar"
 import { Button } from "@/components/ui/button"
@@ -9,7 +14,7 @@ import { useAuth } from "@/features/auth/auth-context"
 import { LotFormDialog } from "@/features/lots/lot-form-dialog"
 import { lotStatusRequest } from "@/features/lots/lot-status"
 import { LotsTable } from "@/features/lots/lots-table"
-import { useLots, useSaveLot } from "@/features/lots/use-lots"
+import { useCanReleaseLots, useLots, useSaveLot } from "@/features/lots/use-lots"
 import type { Lot } from "@/types/lots"
 import type { Product } from "@/types/products"
 
@@ -27,6 +32,12 @@ export function ProductLotsPanel({ product }: { product: Product }) {
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Lot | null>(null)
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
+  const [reason, setReason] = useState<ReasonRequest | null>(null)
+  const canRelease = useCanReleaseLots()
+  const openStatusChange = (change: StatusChangeRequest) => {
+    if (change.kind === "reason") setReason(change.request)
+    else setConfirm(change.request)
+  }
   const items = data?.items ?? []
   const canCreate = canManage && product.tracking_type === "LOT"
 
@@ -64,8 +75,11 @@ export function ProductLotsPanel({ product }: { product: Product }) {
             stale={isPlaceholderData}
             hideProduct
             canManage={canManage}
+            canRelease={canRelease}
             onEdit={setEditing}
-            onStatus={(lot, next) => setConfirm(lotStatusRequest(lot, next, save.mutateAsync))}
+            onStatus={(lot, next) =>
+              openStatusChange(lotStatusRequest(lot, next, save.mutateAsync))
+            }
           />
         </div>
       )}
@@ -86,6 +100,7 @@ export function ProductLotsPanel({ product }: { product: Product }) {
         lot={editing ?? undefined}
       />
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
+      <ReasonDialog request={reason} onClose={() => setReason(null)} />
     </div>
   )
 }

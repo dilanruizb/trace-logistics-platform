@@ -19,10 +19,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { SERIAL_STATUS_ACTIONS } from "@/features/serials/serial-status"
+import {
+  isSerialReactivation,
+  SERIAL_STATUS_ACTIONS,
+  serialStatusTargets,
+} from "@/features/serials/serial-status"
 import { formatDateTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { SERIAL_STATUSES, type Serial, type SerialStatus } from "@/types/serials"
+import type { Serial, SerialStatus } from "@/types/serials"
 
 interface SerialsTableProps {
   serials: Serial[]
@@ -30,6 +34,8 @@ interface SerialsTableProps {
   stale?: boolean
   hideProduct?: boolean
   canManage: boolean
+  /** Permiso para reactivar series bloqueadas (`lots.release`). */
+  canRelease: boolean
   onEdit: (serial: Serial) => void
   onStatus: (serial: Serial, status: SerialStatus) => void
 }
@@ -40,6 +46,7 @@ export function SerialsTable({
   stale,
   hideProduct,
   canManage,
+  canRelease,
   onEdit,
   onStatus,
 }: SerialsTableProps) {
@@ -113,17 +120,17 @@ export function SerialsTable({
                         Editar
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
-                      {SERIAL_STATUSES.filter((status) => status !== serial.status).map(
-                        (status) => (
-                          <DropdownMenuItem
-                            key={status}
-                            variant={status === "ACTIVE" ? "default" : "destructive"}
-                            onSelect={() => onStatus(serial, status)}
-                          >
-                            {SERIAL_STATUS_ACTIONS[status]}
-                          </DropdownMenuItem>
-                        )
-                      )}
+                      {serialStatusTargets(serial.status, canRelease).map((status) => (
+                        <DropdownMenuItem
+                          key={status}
+                          variant={status === "ACTIVE" ? "default" : "destructive"}
+                          onSelect={() => onStatus(serial, status)}
+                        >
+                          {isSerialReactivation(serial.status, status)
+                            ? "Reactivar"
+                            : SERIAL_STATUS_ACTIONS[status]}
+                        </DropdownMenuItem>
+                      ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}

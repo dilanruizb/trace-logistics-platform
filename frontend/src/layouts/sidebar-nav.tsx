@@ -2,7 +2,8 @@ import { NavLink } from "react-router"
 
 import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { navigation, type NavItem } from "@/layouts/navigation"
+import { useAuth } from "@/features/auth/auth-context"
+import { filterNavigation, navigation, type NavItem } from "@/layouts/navigation"
 import { cn } from "@/lib/utils"
 
 interface SidebarNavProps {
@@ -93,9 +94,12 @@ function DisabledItem({ item, collapsed }: { item: NavItem; collapsed: boolean }
 }
 
 export function SidebarNav({ collapsed = false, onNavigate }: SidebarNavProps) {
+  const { hasPermission } = useAuth()
+  const sections = filterNavigation(navigation, (permission) => hasPermission(permission))
+
   return (
     <nav aria-label="Navegación principal" className="flex flex-col gap-5">
-      {navigation.map((section) => (
+      {sections.map((section) => (
         <div key={section.title} className="flex flex-col gap-1">
           {collapsed ? (
             <div

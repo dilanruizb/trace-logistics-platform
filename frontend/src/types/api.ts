@@ -22,3 +22,18 @@ export interface HealthResponse {
     mongodb: ServiceStatus
   }
 }
+
+/** Página genérica de resultados: `Page<T>` del contrato. */
+export interface Page<T> {
+  items: T[]
+  page: number
+  page_size: number
+  total: number
+  pages: number
+}
+
+/** Parámetros de paginación comunes a los listados. */
+export interface PageParams {
+  page?: number
+  page_size?: number
+}

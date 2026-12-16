@@ -13,6 +13,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { UserMenu } from "@/features/auth/user-menu"
 import { SidebarNav } from "@/layouts/sidebar-nav"
 import { cn } from "@/lib/utils"
 
@@ -107,11 +108,13 @@ export function AppLayout() {
             {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </Button>
           <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-5" />
-          <span className="truncate text-sm font-medium text-muted-foreground">
+          <span className="hidden truncate text-sm font-medium text-muted-foreground sm:inline">
             Plataforma de gestión y trazabilidad logística
           </span>
           <div className="ml-auto flex items-center gap-1">
             <ThemeToggle />
+            <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-5" />
+            <UserMenu />
           </div>
         </header>
 

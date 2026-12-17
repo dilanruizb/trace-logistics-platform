@@ -151,7 +151,12 @@ export const navigation: NavSection[] = [
   {
     title: "Control",
     items: [
-      { label: "Incidencias", icon: TriangleAlert },
+      {
+        label: "Incidencias",
+        icon: TriangleAlert,
+        to: "/incidencias",
+        permission: "incidents.read",
+      },
       {
         label: "Aprobaciones",
         icon: BadgeCheck,

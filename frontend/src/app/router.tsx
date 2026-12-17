@@ -19,6 +19,10 @@ import { DeliveryDetailPage } from "@/features/deliveries/delivery-detail-page"
 import { DispatchDetailPage } from "@/features/dispatches/dispatch-detail-page"
 import { DispatchManifestPage } from "@/features/dispatches/dispatch-manifest-page"
 import { DispatchesPage } from "@/features/dispatches/dispatches-page"
+import { IncidentDetailPage } from "@/features/incidents/incident-detail-page"
+import { IncidentTypesPage } from "@/features/incidents/incident-types-page"
+import { IncidentsPage } from "@/features/incidents/incidents-page"
+import { NewIncidentPage } from "@/features/incidents/new-incident-page"
 import { LookupPage } from "@/features/identifiers/lookup-page"
 import { InventoryPage } from "@/features/inventory/inventory-page"
 import { LocationsPage } from "@/features/locations/locations-page"
@@ -212,6 +216,10 @@ export const routes: RouteObject[] = [
       guarded("despachos/:dispatchId/manifiesto", "shipments.read", <DispatchManifestPage />, true),
       guarded("entregas", "deliveries.read", <DeliveriesPage />),
       guarded("entregas/:shipmentId", "deliveries.read", <DeliveryDetailPage />),
+      guarded("incidencias", "incidents.read", <IncidentsPage />),
+      guarded("incidencias/nueva", "incidents.create", <NewIncidentPage />),
+      guarded("incidencias/tipos", "incidents.configure", <IncidentTypesPage />, true),
+      guarded("incidencias/:incidentId", "incidents.read", <IncidentDetailPage />),
       guarded("transportistas", "carriers.read", <CarriersPage />, true),
       guarded("transportistas/:carrierId", "carriers.read", <CarrierDetailPage />, true),
       { path: "403", element: <ForbiddenPage /> },

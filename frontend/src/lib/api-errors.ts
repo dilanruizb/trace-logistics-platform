@@ -116,6 +116,24 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   nothing_to_return: "No hay cantidades pendientes para devolver: el envío ya fue entregado.",
   idempotency_conflict:
     "Esta entrega ya se había registrado con otros datos o para otro envío. Actualizá la pantalla antes de volver a intentar.",
+  invalid_incident_transition:
+    "La incidencia no puede pasar a ese estado desde su estado actual. Actualizá la pantalla para ver su situación.",
+  assignee_required:
+    "Para pasar a resolución la incidencia necesita un responsable asignado. Asignala primero.",
+  incident_not_editable:
+    "La incidencia ya no admite este cambio en su estado actual (por ejemplo, una incidencia cerrada o resuelta no se puede asignar ni modificar).",
+  closure_requires_different_user:
+    "Este tipo de incidencia exige que el cierre lo haga otra persona distinta de quien la resolvió, con permiso de aprobar cierres.",
+  incident_type_inactive:
+    "El tipo de incidencia está inactivo y no se puede usar para nuevas incidencias. Elegí otro tipo.",
+  invalid_related_reference:
+    "La operación relacionada no existe, no es del mismo cliente o no está dentro de tu alcance. Revisá la referencia.",
+  assignee_not_eligible:
+    "El responsable elegido no puede gestionar incidencias de este cliente (tiene que ser un usuario interno activo con permiso de gestión).",
+  future_date_not_allowed: "La fecha de la incidencia no puede ser futura.",
+  incident_type_code_already_exists: "Ya existe un tipo de incidencia con ese código.",
+  incident_type_in_use:
+    "El tipo es del sistema y tiene incidencias abiertas: no se puede desactivar hasta que se cierren.",
   invalid_signature: "La firma de la integración no es válida.",
   concurrency_conflict:
     "Otra operación modificó estos datos al mismo tiempo. Actualizá la pantalla y volvé a intentar.",

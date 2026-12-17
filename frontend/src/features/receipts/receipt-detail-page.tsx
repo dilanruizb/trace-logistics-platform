@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react"
 import { useState } from "react"
 import { Link, useParams } from "react-router"
+import { ReportIncidentButton } from "@/features/incidents/report-incident-button"
 
 import { AuditCard } from "@/components/audit-info"
 import { EmptyState, QueryError } from "@/components/data-states"
@@ -74,17 +75,27 @@ export function ReceiptDetailPage() {
   return (
     <div className="flex flex-col gap-6">
       {back}
-      <div className="flex flex-col gap-1">
-        <h1 className="font-mono text-2xl font-semibold tracking-tight">{receipt.number}</h1>
-        <p className="text-sm text-muted-foreground">
-          {receipt.customer_name} · Orden{" "}
-          <Link
-            to={`/ordenes-recepcion/${receipt.receipt_order_id}`}
-            className="font-mono hover:underline"
-          >
-            {receipt.receipt_order_number}
-          </Link>
-        </p>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="font-mono text-2xl font-semibold tracking-tight">{receipt.number}</h1>
+          <p className="text-sm text-muted-foreground">
+            {receipt.customer_name} · Orden{" "}
+            <Link
+              to={`/ordenes-recepcion/${receipt.receipt_order_id}`}
+              className="font-mono hover:underline"
+            >
+              {receipt.receipt_order_number}
+            </Link>
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <ReportIncidentButton
+            type="RECEIPT"
+            id={receipt.id}
+            number={receipt.number}
+            customerId={receipt.customer_id}
+          />
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

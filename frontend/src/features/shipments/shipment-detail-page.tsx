@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 import { Link, useParams } from "react-router"
+import { ReportIncidentButton } from "@/features/incidents/report-incident-button"
 
 import { AuditCard } from "@/components/audit-info"
 import { ConfirmDialog, type ConfirmRequest } from "@/components/confirm-dialog"
@@ -124,6 +125,12 @@ export function ShipmentDetailPage() {
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <ReportIncidentButton
+            type="SHIPMENT"
+            id={shipment.id}
+            number={shipment.number}
+            customerId={shipment.customer_id}
+          />
           {can.markReady && (
             <Button
               disabled={!ready}

@@ -10,7 +10,7 @@ function visibleLabels(permissions: PermissionCode[]) {
 
 describe("filterNavigation", () => {
   it("sin permisos solo deja los ítems que no declaran permiso", () => {
-    expect(visibleLabels([])).toEqual(["Panel", "Incidencias"])
+    expect(visibleLabels([])).toEqual(["Panel"])
   })
 
   it("con todos los permisos muestra todo el menú", () => {
@@ -82,6 +82,12 @@ describe("filterNavigation", () => {
     expect(byLabel.get("Pedidos")).toBe("/pedidos")
     expect(byLabel.get("Preparación")).toBe("/preparacion")
     expect(byLabel.get("Aprobaciones")).toBe("/aprobaciones")
+  })
+
+  it("Incidencias tiene ruta y exige incidents.read", () => {
+    const item = navigation.flatMap((s) => s.items).find((i) => i.label === "Incidencias")
+    expect(item?.to).toBe("/incidencias")
+    expect(item?.permission).toBe("incidents.read")
   })
 
   it("Entregas tiene ruta y exige deliveries.read", () => {

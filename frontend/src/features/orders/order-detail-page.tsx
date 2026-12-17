@@ -1,6 +1,7 @@
 import { ArrowLeft, Ban, CircleSlash, Info, PackageOpen, RefreshCcw, Truck } from "lucide-react"
 import { useState } from "react"
 import { Link, useParams } from "react-router"
+import { ReportIncidentButton } from "@/features/incidents/report-incident-button"
 
 import { AuditCard } from "@/components/audit-info"
 import { ConfirmDialog, type ConfirmRequest } from "@/components/confirm-dialog"
@@ -150,6 +151,12 @@ export function OrderDetailPage() {
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <ReportIncidentButton
+            type="ORDER"
+            id={order.id}
+            number={order.number}
+            customerId={order.customer_id}
+          />
           {canCreatePicking && (
             <Button onClick={() => setCreatingPicking(true)}>
               <PackageOpen aria-hidden="true" />

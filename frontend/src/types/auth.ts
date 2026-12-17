@@ -51,6 +51,12 @@ export const PERMISSION_CODES = [
   "deliveries.read",
   "deliveries.record",
   "deliveries.manage",
+  "incidents.read",
+  "incidents.create",
+  "incidents.manage",
+  "incidents.approve_closure",
+  "incidents.reopen",
+  "incidents.configure",
   "reports.read",
   "audit.read",
 ] as const

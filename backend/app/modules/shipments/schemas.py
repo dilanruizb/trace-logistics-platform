@@ -30,6 +30,10 @@ MAX_PACKAGE_ITEMS = 200
 MAX_DISPATCH_SHIPMENTS = 200
 
 
+def fmt_quantity(value: Decimal | None) -> str:
+    return str((value or Decimal(0)).quantize(Decimal("0.001")))
+
+
 def _weight(value: Decimal | None) -> str:
     return str((value or Decimal(0)).quantize(WEIGHT))
 
@@ -78,6 +82,12 @@ class ShipmentListQuerySchema(_DateRangeMixin, PageQuerySchema):
     carrier_id = ma.fields.UUID()
     status = ma.fields.String(validate=ma.validate.OneOf(SHIPMENT_STATUSES))
     dispatch_id = ma.fields.UUID()
+    delivery_state = ma.fields.String(
+        validate=ma.validate.OneOf(["pending"]),
+        metadata={
+            "description": "`pending`: en reparto o con entrega fallida/parcial y pendiente."
+        },
+    )
 
 
 class ShipmentReasonSchema(InputSchema):
@@ -229,6 +239,21 @@ class ShipmentSchema(ma.Schema):
     packages = ma.fields.List(ma.fields.Nested(PackageSchema), required=True)
     items_summary = ma.fields.List(ma.fields.Nested(ItemSummarySchema), required=True)
     tracking_url = ma.fields.String(allow_none=True, required=True)
+    # Etapa 7: pending_quantity is 0 for shipments not on the road (pending, ready, cancelled...).
+    delivered_quantity = ma.fields.Function(
+        lambda s: fmt_quantity(s.delivered_quantity_total), required=True
+    )
+    pending_quantity = ma.fields.Function(
+        lambda s: fmt_quantity(s.pending_quantity_total), required=True
+    )
+    delivery_attempts_count = ma.fields.Function(
+        lambda s: s.delivery_attempts_count_total, required=True
+    )
+    scheduled_for = ma.fields.Function(
+        lambda s: s.scheduled_for_date.isoformat() if s.scheduled_for_date else None,
+        allow_none=True,
+        required=True,
+    )
     created_at = ma.fields.DateTime(required=True)
     updated_at = ma.fields.DateTime(required=True)
     created_by = _audit_user("created_by")

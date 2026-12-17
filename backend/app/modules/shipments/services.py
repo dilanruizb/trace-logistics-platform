@@ -64,6 +64,7 @@ from app.core.tenancy import (
 from app.extensions import db
 from app.modules.carriers import services as carriers
 from app.modules.carriers.models import Carrier, CarrierService
+from app.modules.deliveries.models import DeliveryAttempt, DeliveryReschedule
 from app.modules.inventory import services as inventory
 from app.modules.inventory.models import InventoryReservation
 from app.modules.lots.models import Serial
@@ -92,6 +93,10 @@ ZERO = Decimal("0.000")
 OPEN_STATUSES = ("PENDING", "READY")
 TRACKABLE_STATUSES = ("DISPATCHED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "FAILED_DELIVERY")
 RETURNABLE_STATUSES = ("DISPATCHED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "FAILED_DELIVERY")
+# Dispatched shipments whose goods are still on the road: their pending quantity is meaningful.
+DELIVERY_PENDING_STATUSES = ("DISPATCHED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "FAILED_DELIVERY")
+# ``delivery_state=pending`` of the list: the delivery queue.
+DELIVERY_QUEUE_STATUSES = ("OUT_FOR_DELIVERY", "FAILED_DELIVERY")
 # Shipments that count against the uniqueness of a serial (a cancelled / returned one is back in
 # the warehouse's hands).
 SERIAL_RESERVING_EXCLUDED = ("CANCELLED", "RETURNED")
@@ -446,13 +451,77 @@ def _decorate(ctx: AuthContext, shipments: list[Shipment]) -> list[Shipment]:
                 )
                 row["quantity"] += item.quantity
         shipment.items_summary = list(summary.values())
+        _delivery_totals(shipment)
         template = shipment.carrier.tracking_url_template if shipment.carrier else None
         shipment.tracking_url = (
             template.replace("{tracking}", quote(shipment.external_reference, safe=""))
             if template and shipment.external_reference
             else None
         )
+    _delivery_extras(shipments)
     return shipments
+
+
+def _delivery_totals(shipment: Shipment) -> None:
+    """Quantities of the delivery summary (Etapa 7) from the loaded items."""
+    delivered = returned = quantity = ZERO
+    for package in shipment.packages:
+        for item in package.items:
+            quantity += item.quantity
+            delivered += item.delivered_quantity
+            returned += item.returned_quantity
+    shipment.delivered_quantity_total = delivered
+    shipment.pending_quantity_total = (
+        max(quantity - delivered - returned, ZERO)
+        if shipment.status in DELIVERY_PENDING_STATUSES
+        else ZERO
+    )
+
+
+def _delivery_extras(shipments: list[Shipment]) -> None:
+    """Attempts count and current rescheduled date of the shipments (two grouped queries)."""
+    for shipment in shipments:
+        shipment.delivery_attempts_count_total = 0
+        shipment.scheduled_for_date = None
+    ids = [shipment.id for shipment in shipments if shipment.dispatched_at is not None]
+    if not ids:
+        return
+    counts = dict(
+        db.session.execute(
+            sa.select(DeliveryAttempt.shipment_id, sa.func.count(DeliveryAttempt.id))
+            .where(DeliveryAttempt.shipment_id.in_(ids))
+            .group_by(DeliveryAttempt.shipment_id)
+        ).all()
+    )
+    out_ids = [s.id for s in shipments if s.id in ids and s.status == "OUT_FOR_DELIVERY"]
+    scheduled: dict[uuid.UUID, date] = {}
+    if out_ids:
+        # Latest attempt per shipment (rows come ordered: the last one wins).
+        last_attempt: dict[uuid.UUID, uuid.UUID] = {}
+        for shipment_id, attempt_id in db.session.execute(
+            sa.select(DeliveryAttempt.shipment_id, DeliveryAttempt.id)
+            .where(DeliveryAttempt.shipment_id.in_(out_ids))
+            .order_by(DeliveryAttempt.shipment_id, DeliveryAttempt.attempt_number)
+        ):
+            last_attempt[shipment_id] = attempt_id
+        latest: dict[uuid.UUID, tuple[uuid.UUID, date]] = {}
+        for shipment_id, from_attempt_id, scheduled_for in db.session.execute(
+            sa.select(
+                DeliveryReschedule.shipment_id,
+                DeliveryReschedule.from_attempt_id,
+                DeliveryReschedule.scheduled_for,
+            )
+            .where(DeliveryReschedule.shipment_id.in_(out_ids))
+            .order_by(DeliveryReschedule.shipment_id, DeliveryReschedule.created_at)
+        ):
+            latest[shipment_id] = (from_attempt_id, scheduled_for)
+        for shipment_id, (from_attempt_id, scheduled_for) in latest.items():
+            # Current only while no attempt was recorded after the reschedule.
+            if last_attempt.get(shipment_id) == from_attempt_id:
+                scheduled[shipment_id] = scheduled_for
+    for shipment in shipments:
+        shipment.delivery_attempts_count_total = int(counts.get(shipment.id, 0))
+        shipment.scheduled_for_date = scheduled.get(shipment.id)
 
 
 def get_shipment(ctx: AuthContext, shipment_id: uuid.UUID) -> Shipment:
@@ -488,6 +557,17 @@ def list_shipments(ctx: AuthContext, args: dict[str, Any]) -> dict[str, Any]:
         if args.get(name) is not None:
             stmt = stmt.where(getattr(s, name) == args[name])
     stmt = _date_filters(stmt, s.created_at, args)
+    if args.get("delivery_state") == "pending":
+        stmt = stmt.where(
+            s.status.in_(DELIVERY_QUEUE_STATUSES),
+            sa.exists().where(
+                ShipmentItem.shipment_id == s.id,
+                ShipmentItem.quantity
+                - ShipmentItem.delivered_quantity
+                - ShipmentItem.returned_quantity
+                > 0,
+            ),
+        )
     if args.get("q"):
         pattern = like_pattern(args["q"])
         stmt = stmt.where(
@@ -516,6 +596,19 @@ def _lock_shipment(shipment_id: uuid.UUID) -> Shipment:
         raise NotFoundError(SHIPMENT_NOT_FOUND)
     db.session.expire(shipment, ["packages"])
     return shipment
+
+
+def lock_items(shipment_id: uuid.UUID) -> list[ShipmentItem]:
+    """Lock the items of a shipment (after the order and the shipment) with fresh quantities."""
+    return list(
+        db.session.scalars(
+            sa.select(ShipmentItem)
+            .where(ShipmentItem.shipment_id == shipment_id)
+            .order_by(ShipmentItem.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
 
 
 def _lock_for_write(ctx: AuthContext, shipment_id: uuid.UUID) -> tuple[Order, Shipment]:
@@ -1275,12 +1368,23 @@ def return_shipment(ctx: AuthContext, shipment_id: uuid.UUID, data: dict[str, An
             code="invalid_return_location",
         )
     lines = _lines_of(order)
+    # Etapa 7: only what was not delivered nor returned before comes back (RETURN_IN).
+    items = lock_items(shipment.id)
     grouped: dict[tuple[uuid.UUID, uuid.UUID | None, uuid.UUID | None], Decimal] = defaultdict(
         lambda: ZERO
     )
-    for package in shipment.packages:
-        for item in package.items:
-            grouped[(item.order_line_id, item.lot_id, item.serial_id)] += item.quantity
+    pending_by_item: dict[uuid.UUID, Decimal] = {}
+    for item in items:
+        pending_quantity = item.quantity - item.delivered_quantity - item.returned_quantity
+        if pending_quantity > 0:
+            pending_by_item[item.id] = pending_quantity
+            grouped[(item.order_line_id, item.lot_id, item.serial_id)] += pending_quantity
+    if not grouped:
+        raise ConflictError(
+            "El envío no tiene cantidades pendientes de devolver.",
+            code="nothing_to_return",
+            details={"status": shipment.status},
+        )
     products: dict[uuid.UUID, Product] = {}
     incoming: list[tuple[Product, Decimal]] = []
     for (line_id, _, _), quantity in grouped.items():
@@ -1316,6 +1420,9 @@ def return_shipment(ctx: AuthContext, shipment_id: uuid.UUID, data: dict[str, An
             )
         )
         line.returned_quantity = line.returned_quantity + quantity
+    for item in items:
+        if item.id in pending_by_item:
+            item.returned_quantity = item.returned_quantity + pending_by_item[item.id]
     movements = inventory.post_moves(ctx.user_id, moves)
     previous_status = shipment.status
     shipment.status = "RETURNED"

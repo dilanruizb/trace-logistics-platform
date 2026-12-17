@@ -67,6 +67,8 @@ services:
       UPLOAD_DIR: ${UPLOAD_DIR:-}
       # Webhooks de seguimiento de transportistas "CODIGO=secreto,..." (vacío = deshabilitados).
       CARRIER_WEBHOOK_SECRETS: ${CARRIER_WEBHOOK_SECRETS:-}
+      # Intentos de entrega fallidos/parciales antes de bloquear la reprogramación (Etapa 7).
+      DELIVERY_MAX_ATTEMPTS: ${DELIVERY_MAX_ATTEMPTS:-3}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-5000}:5000"
     volumes:

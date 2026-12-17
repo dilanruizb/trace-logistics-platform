@@ -160,6 +160,10 @@ class Config:
         self.MAX_CONTENT_LENGTH = MAX_REQUEST_BYTES
         self.EVIDENCE_MAX_BYTES = EVIDENCE_MAX_UPLOAD_BYTES
 
+        # Deliveries (Etapa 7): failed / partial attempts allowed before a shipment can only be
+        # returned (no more reschedules). At least 1.
+        self.DELIVERY_MAX_ATTEMPTS = max(1, _env_int("DELIVERY_MAX_ATTEMPTS", 3))
+
     def _default_upload_dir(self) -> str:
         return DEFAULT_UPLOAD_DIR
 

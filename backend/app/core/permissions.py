@@ -120,8 +120,10 @@ def build_scopes(
     return scopes
 
 
-# Effective permissions of a carrier user, whatever its roles hold (Etapa 6).
-CARRIER_USER_PERMISSIONS: Final = frozenset({"shipments.read", "shipments.track"})
+# Effective permissions of a carrier user, whatever its roles hold (Etapas 6 y 7).
+CARRIER_USER_PERMISSIONS: Final = frozenset(
+    {"shipments.read", "shipments.track", "deliveries.read", "deliveries.record"}
+)
 
 
 def load_permission_scopes(

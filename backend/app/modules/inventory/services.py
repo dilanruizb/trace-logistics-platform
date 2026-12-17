@@ -712,7 +712,8 @@ def _check_shipment_consistency() -> list[dict[str, Any]]:
     - ``shipped_quantity`` of every order line = its items in shipments that were dispatched;
     - every dispatched shipment has SHIPMENT_OUT movements for exactly its items (per product)
       and, once RETURNED, RETURN_IN movements for the same quantity (none otherwise);
-    - ``returned_quantity`` of every line = its items in RETURNED shipments.
+    - ``returned_quantity`` of every line = the ``returned_quantity`` of its shipment items (since
+      Etapa 7 a return only brings back what was not delivered).
     """
     from app.modules.orders.models import OrderLine
     from app.modules.shipments.models import (
@@ -731,7 +732,7 @@ def _check_shipment_consistency() -> list[dict[str, Any]]:
         .subquery("shipped")
     )
     returned = (
-        sa.select(si.order_line_id, sa.func.sum(si.quantity).label("total"))
+        sa.select(si.order_line_id, sa.func.sum(si.returned_quantity).label("total"))
         .join(sh, sh.id == si.shipment_id)
         .where(sh.status == "RETURNED")
         .group_by(si.order_line_id)
@@ -768,15 +769,15 @@ def _check_shipment_consistency() -> list[dict[str, Any]]:
         )
 
     m = InventoryMovement
-    for movement_type, statuses in (
-        ("SHIPMENT_OUT", SHIPMENT_DISPATCHED_STATUSES),
-        ("RETURN_IN", ("RETURNED",)),
+    for movement_type, statuses, quantity_column in (
+        ("SHIPMENT_OUT", SHIPMENT_DISPATCHED_STATUSES, si.quantity),
+        ("RETURN_IN", ("RETURNED",), si.returned_quantity),
     ):
         items = (
             sa.select(
                 si.shipment_id.label("shipment_id"),
                 si.product_id.label("product_id"),
-                sa.func.sum(si.quantity).label("total"),
+                sa.func.sum(quantity_column).label("total"),
             )
             .join(sh, sh.id == si.shipment_id)
             .where(sh.status.in_(statuses))

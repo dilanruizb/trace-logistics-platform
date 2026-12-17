@@ -4,12 +4,14 @@ Plataforma web multicliente para recepción, almacenamiento, inventario, pedidos
 incidencias, aprobaciones, auditoría y reportes. Monolito modular: Flask + PostgreSQL + MongoDB en el
 backend y React + TypeScript en el frontend.
 
-> Estado: **Etapa 6 — transportistas, envíos y despachos.** Sobre los pedidos preparados de la Etapa 5: transportistas
-> (contactos, servicios, cobertura, usuarios transportista), envíos con paquetes que respetan propiedad, lote y serie,
-> estados controlados con historial de seguimiento, despachos que sacan la mercadería del depósito y la pasan a tránsito
-> sin duplicar stock, devoluciones y un webhook firmado (HMAC) para actualizaciones de transportistas externos.
+> Estado: **Etapa 7 — entregas y evidencias.** Sobre los envíos de la Etapa 6: intentos de entrega (total, parcial,
+> fallida), reprogramación con máximo de intentos, devolución de lo pendiente, cantidades entregadas/pendientes sin
+> duplicar ni exceder lo despachado, y evidencias (firma, fotos, documentos) con receptor, ubicación solo *declarada*,
+> archivos validados, acceso por cliente/transportista y anulación auditable (nunca borrado). Interfaz móvil para
+> transportistas en `/entregas`.
 > Contratos: [Etapa 3](docs/etapa3-catalogo-contrato.md) · [Etapa 4](docs/etapa4-inventario-contrato.md) ·
-> [Etapa 5](docs/etapa5-pedidos-contrato.md) · [Etapa 6](docs/etapa6-despachos-contrato.md).
+> [Etapa 5](docs/etapa5-pedidos-contrato.md) · [Etapa 6](docs/etapa6-despachos-contrato.md) ·
+> [Etapa 7](docs/etapa7-entregas-contrato.md).
 
 ## Requisitos
 

@@ -24,6 +24,14 @@ DEMO_PASSWORD = "Trace-Demo-2026!"
 
 # Tables with per-test data (reference data -- permissions, system roles -- is preserved).
 TRANSACTIONAL_TABLES = (
+    # Etapa 8: incidents. ``incident_types`` is reference data (the 11 system types seeded by the
+    # migration): it is NOT listed here, but ``TRUNCATE users ... CASCADE`` also empties it (it
+    # has audit FKs to users), so ``_reset_state`` restores the snapshot of the system types.
+    "incident_evidences",
+    "incident_resolutions",
+    "incident_comments",
+    "incident_events",
+    "incidents",
     # Etapa 7: delivery attempts, evidences and reschedules.
     "delivery_reschedules",
     "delivery_evidences",
@@ -82,6 +90,24 @@ TRANSACTIONAL_TABLES = (
     "product_categories",
     "customer_contacts",
     "customers",
+)
+
+
+# The system incident types seeded by migration 8c4d6e2f9a13 (used only when the database has none
+# at snapshot time, e.g. because an earlier run truncated them):
+# (code, name, default_priority, requires_closure_approval).
+SYSTEM_INCIDENT_TYPES = (
+    ("SHORTAGE", "Faltantes", "HIGH", False),
+    ("OVERAGE", "Sobrantes", "NORMAL", False),
+    ("DAMAGED_GOODS", "Mercadería dañada", "HIGH", False),
+    ("INVENTORY_DIFFERENCE", "Diferencias de inventario", "NORMAL", False),
+    ("PICKING_ERROR", "Error de preparación", "NORMAL", False),
+    ("DISPATCH_ERROR", "Error de despacho", "HIGH", False),
+    ("FAILED_DELIVERY", "Entrega fallida", "NORMAL", False),
+    ("DELAY", "Demora", "NORMAL", False),
+    ("LOSS", "Pérdida", "CRITICAL", True),
+    ("DOCUMENT_ISSUE", "Problemas documentales", "LOW", False),
+    ("TRANSPORT_ISSUE", "Problemas de transporte", "NORMAL", False),
 )
 
 
@@ -157,8 +183,35 @@ def _reference_snapshot():
                     "allow_self_approval": False,
                 }
             ]
+        # System incident types (Etapa 8 reference data).
+        incident_types = [
+            dict(row._mapping)
+            for row in db.session.execute(
+                sa.text(
+                    "SELECT id, code, name, description, default_priority, "
+                    "requires_closure_approval FROM incident_types WHERE is_system ORDER BY code"
+                )
+            )
+        ]
+        if {t["code"] for t in incident_types} != {c[0] for c in SYSTEM_INCIDENT_TYPES}:
+            incident_types = [
+                {
+                    "id": uuid.uuid4(),
+                    "code": code,
+                    "name": name,
+                    "description": None,
+                    "default_priority": priority,
+                    "requires_closure_approval": approval,
+                }
+                for code, name, priority, approval in SYSTEM_INCIDENT_TYPES
+            ]
         db.session.remove()
-    return {"roles": roles, "role_permissions": role_permissions, "policies": policies}
+    return {
+        "roles": roles,
+        "role_permissions": role_permissions,
+        "policies": policies,
+        "incident_types": incident_types,
+    }
 
 
 def _reset_state(app, snapshot) -> None:
@@ -187,6 +240,21 @@ def _reset_state(app, snapshot) -> None:
                 ":allow_self_approval, true)"
             ),
             snapshot["policies"],
+        )
+        # TRUNCATE users ... CASCADE emptied incident_types (audit FKs): restore the system types
+        # (active, as seeded by the migration); tests that create types clean up by themselves
+        # or are wiped by that cascade.
+        db.session.execute(
+            sa.text(
+                "INSERT INTO incident_types (id, code, name, description, default_priority, "
+                "requires_closure_approval, is_system, is_active) "
+                "VALUES (:id, :code, :name, :description, :default_priority, "
+                ":requires_closure_approval, true, true) ON CONFLICT (code) DO NOTHING"
+            ),
+            snapshot["incident_types"],
+        )
+        db.session.execute(
+            sa.text("UPDATE incident_types SET is_active = true WHERE is_system AND NOT is_active")
         )
         db.session.commit()
         for name in mongo.db.list_collection_names():
@@ -294,3 +362,19 @@ def inventory_consistent(app, clean_db):
 
     differences = check_consistency(app)
     assert differences == [], differences
+
+
+@pytest.fixture
+def inc(client, auth_headers, make_user, demo_data):
+    """Actors of the incident tests (``tests.incidents_helpers.build_env``)."""
+    from tests.incidents_helpers import build_env
+
+    return build_env(client, auth_headers, make_user, demo_data)
+
+
+@pytest.fixture
+def itypes(client, inc):
+    """System incident types by code (``{"LOSS": {...}, ...}``)."""
+    from tests.incidents_helpers import types_by_code
+
+    return types_by_code(client, inc["admin"])

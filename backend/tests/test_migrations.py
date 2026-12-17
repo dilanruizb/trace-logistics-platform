@@ -268,6 +268,48 @@ DELIVERY_TRIGGERS = {
 }
 DELIVERY_SEQUENCES = {"delivery_attempt_number_seq"}
 
+# Etapa 8 (head revision 8c4d6e2f9a13).
+INCIDENT_TABLES = {
+    "incident_types",
+    "incidents",
+    "incident_events",
+    "incident_comments",
+    "incident_resolutions",
+    "incident_evidences",
+}
+INCIDENT_TRIGGERS = {
+    "trg_incident_types_integrity",
+    "trg_incidents_integrity",
+    "trg_incident_events_immutable",
+    "trg_incident_comments_immutable",
+    "trg_incident_resolutions_integrity",
+    "trg_incident_evidences_integrity",
+}
+INCIDENT_FUNCTIONS = {
+    "incident_types_integrity_check",
+    "incidents_integrity_check",
+    "incident_resolutions_integrity_check",
+    "incident_evidences_integrity_check",
+}
+INCIDENT_SEQUENCES = {"incident_number_seq"}
+INCIDENT_CONSTRAINTS = {
+    "uq_picking_orders_id_customer_id",
+    "uq_receipt_discrepancies_id_customer_id",
+}
+SYSTEM_INCIDENT_TYPES = {
+    "SHORTAGE",
+    "OVERAGE",
+    "DAMAGED_GOODS",
+    "INVENTORY_DIFFERENCE",
+    "PICKING_ERROR",
+    "DISPATCH_ERROR",
+    "FAILED_DELIVERY",
+    "DELAY",
+    "LOSS",
+    "DOCUMENT_ISSUE",
+    "TRANSPORT_ISSUE",
+}
+
 
 def _sequences(url) -> set[str]:
     engine = sa.create_engine(url)
@@ -304,6 +346,7 @@ def _assert_at_head(state: dict) -> None:
         | ORDER_TABLES
         | SHIPMENT_TABLES
         | DELIVERY_TABLES
+        | INCIDENT_TABLES
     )
     assert "trg_user_roles_customer_scope" in state["triggers"]
     assert state["triggers"] >= (
@@ -312,10 +355,11 @@ def _assert_at_head(state: dict) -> None:
         | ORDER_TRIGGERS
         | SHIPMENT_TRIGGERS
         | DELIVERY_TRIGGERS
+        | INCIDENT_TRIGGERS
     )
     assert "user_roles_customer_scope" in state["functions"]
-    assert state["functions"] >= INVENTORY_FUNCTIONS | ORDER_FUNCTIONS
-    assert state["counts"]["permissions"] == 48
+    assert state["functions"] >= INVENTORY_FUNCTIONS | ORDER_FUNCTIONS | INCIDENT_FUNCTIONS
+    assert state["counts"]["permissions"] == 54
     assert state["counts"]["system_roles"] == 10
     assert state["counts"]["role_permissions"] > 0
 
@@ -325,8 +369,18 @@ def test_upgrade_downgrade_upgrade(temp_db_url):
     first = _state(temp_db_url)
     _assert_at_head(first)
     assert _sequences(temp_db_url) >= (
-        INVENTORY_SEQUENCES | ORDER_SEQUENCES | SHIPMENT_SEQUENCES | DELIVERY_SEQUENCES
+        INVENTORY_SEQUENCES
+        | ORDER_SEQUENCES
+        | SHIPMENT_SEQUENCES
+        | DELIVERY_SEQUENCES
+        | INCIDENT_SEQUENCES
     )
+    # The migration seeds the 11 system incident types (reference data).
+    system_types = _scalar(
+        temp_db_url,
+        "SELECT string_agg(code, ',') FROM incident_types WHERE is_system AND is_active",
+    )
+    assert set(system_types.split(",")) == SYSTEM_INCIDENT_TYPES
     # The migration creates the default global approval policy (1 approval, no self-approval).
     policy = _scalar(
         temp_db_url,
@@ -436,6 +490,86 @@ INSERT INTO shipment_items (id, package_id, shipment_id, customer_id, order_id, 
 """
 
 
+SEED_STAGE8_SQL = """
+SET LOCAL session_replication_role = replica;
+INSERT INTO customers (id, business_name, tax_identifier)
+    VALUES ('00000000-0000-4000-8000-000000008001', 'Cliente 8', 'T-8');
+INSERT INTO users (id, email, password_hash, first_name, last_name)
+    VALUES ('00000000-0000-4000-8000-000000008002', 'interno8@trace.local', 'x', 'I', 'U');
+INSERT INTO incident_types (id, code, name, default_priority, requires_closure_approval,
+                            is_system, is_active)
+    VALUES ('00000000-0000-4000-8000-000000008003', 'CUSTOM_TYPE', 'Tipo propio', 'LOW', false,
+            false, true);
+INSERT INTO incidents (id, number, type_id, customer_id, title, description, priority, status,
+                       occurred_at, reporter_id, reopened_count)
+    VALUES ('00000000-0000-4000-8000-000000008004', 'INC-000001',
+            '00000000-0000-4000-8000-000000008003', '00000000-0000-4000-8000-000000008001',
+            'Titulo', 'Descripcion', 'LOW', 'OPEN', now(),
+            '00000000-0000-4000-8000-000000008002', 0);
+"""
+
+
+def test_step_down_etapa8_removes_incidents_and_keeps_the_rest(temp_db_url):
+    """Stepping down the Etapa 8 revision: 48 permissions (and their grants); the six incident
+    tables with their triggers, functions and the sequence, plus the two ownership unique
+    constraints, go away; Etapas 2-7 (and their data) stay. Going up again re-seeds the 11 system
+    incident types (reference data) and the 6 permissions."""
+    _flask_db(temp_db_url, "upgrade")
+    _assert_at_head(_state(temp_db_url))
+    engine = sa.create_engine(temp_db_url)
+    try:
+        with engine.begin() as conn:  # integrity is checked by the triggers of the app, not here
+            for statement in SEED_STAGE8_SQL.split(";\n"):
+                if statement.strip():
+                    conn.execute(sa.text(statement))
+    finally:
+        engine.dispose()
+
+    _flask_db(temp_db_url, "downgrade")  # Etapa 8 -> Etapa 7
+    state = _state(temp_db_url)
+    assert state["version"] is not None and state["version"] != _head()
+    assert state["counts"]["permissions"] == 48
+    assert not (INCIDENT_TABLES & state["tables"])
+    assert not (INCIDENT_TRIGGERS & state["triggers"])
+    assert not (INCIDENT_FUNCTIONS & state["functions"])
+    assert not (INCIDENT_SEQUENCES & _sequences(temp_db_url))
+    assert state["tables"] >= (
+        EXPECTED_TABLES
+        | CATALOG_TABLES
+        | INVENTORY_TABLES
+        | ORDER_TABLES
+        | SHIPMENT_TABLES
+        | DELIVERY_TABLES
+    )
+    assert state["triggers"] >= (
+        CATALOG_TRIGGERS
+        | INVENTORY_TRIGGERS
+        | ORDER_TRIGGERS
+        | SHIPMENT_TRIGGERS
+        | DELIVERY_TRIGGERS
+    )
+    assert (
+        _scalar(temp_db_url, "SELECT count(*) FROM permissions WHERE code LIKE 'incidents.%'") == 0
+    )
+    assert (
+        _scalar(
+            temp_db_url,
+            "SELECT count(*) FROM pg_constraint WHERE conname = ANY(:names)",
+            names=sorted(INCIDENT_CONSTRAINTS),
+        )
+        == 0
+    )
+    # Data of other modules is untouched.
+    assert _scalar(temp_db_url, "SELECT count(*) FROM customers WHERE tax_identifier = 'T-8'") == 1
+    assert _scalar(temp_db_url, "SELECT count(*) FROM users") == 1
+
+    _flask_db(temp_db_url, "upgrade")
+    _assert_at_head(_state(temp_db_url))
+    assert _scalar(temp_db_url, "SELECT count(*) FROM incident_types") == 11
+    assert _scalar(temp_db_url, "SELECT count(*) FROM incidents") == 0
+    _flask_db(temp_db_url, "downgrade", "base")  # leaves the shared database empty again
+
+
 def test_step_down_etapa7_keeps_delivered_shipments(temp_db_url):
     """Stepping down the Etapa 7 revision: 45 permissions; delivery tables, triggers, sequence and
     quantity columns go away; shipments already DELIVERED / FAILED_DELIVERY are kept as they are
@@ -451,6 +585,7 @@ def test_step_down_etapa7_keeps_delivered_shipments(temp_db_url):
     finally:
         engine.dispose()
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 8 -> Etapa 7
     _flask_db(temp_db_url, "downgrade")  # Etapa 7 -> Etapa 6
     state = _state(temp_db_url)
     assert state["version"] is not None and state["version"] != _head()
@@ -503,6 +638,7 @@ def test_step_down_etapa6_converts_data(temp_db_url):
     _flask_db(temp_db_url, "upgrade")
     _seed_stage6_rows(temp_db_url)
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 7
     _flask_db(temp_db_url, "downgrade")  # Etapa 6
     state = _state(temp_db_url)
@@ -568,6 +704,7 @@ def test_step_down_etapa6_converts_data(temp_db_url):
 
 def test_step_down_and_up_one_revision(temp_db_url):
     _flask_db(temp_db_url, "upgrade")
+    _flask_db(temp_db_url, "downgrade")  # Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 7
     _flask_db(temp_db_url, "downgrade")  # Etapa 6
     _flask_db(temp_db_url, "downgrade")  # Etapa 5
@@ -584,6 +721,7 @@ def test_step_down_and_up_one_revision(temp_db_url):
     sequences = _sequences(temp_db_url)
     assert not (ORDER_SEQUENCES & sequences) and not (SHIPMENT_SEQUENCES & sequences)
     assert sequences >= INVENTORY_SEQUENCES
+    assert not (INCIDENT_TABLES & state["tables"])
     assert state["counts"]["permissions"] == 34
     # products_integrity_check is restored to its Etapa 4 version; orders.create description too.
     source = _products_function_source(temp_db_url)

@@ -212,6 +212,15 @@ export interface Shipment extends AuditFields {
   packages: ShipmentPackage[]
   items_summary: ShipmentItemSummary[]
   tracking_url: string | null
+  /**
+   * Resumen de entregas (Etapa 7, `GET /shipments`). Opcionales: el detalle de un envío
+   * (`GET /shipments/{id}`) puede no traerlos; la pantalla de entrega usa `GET /shipments/{id}/delivery`.
+   */
+  delivered_quantity?: string
+  pending_quantity?: string
+  delivery_attempts_count?: number
+  /** Fecha `YYYY-MM-DD` de la reprogramación vigente. */
+  scheduled_for?: string | null
 }
 
 export interface ShipmentListParams extends PageParams {
@@ -224,6 +233,8 @@ export interface ShipmentListParams extends PageParams {
   dispatch_id?: string
   date_from?: string
   date_to?: string
+  /** `pending` = en reparto o con entrega fallida/parcial y cantidad pendiente (Etapa 7). */
+  delivery_state?: "pending"
 }
 
 /** Cuerpo de `POST /orders/{id}/shipments`. */

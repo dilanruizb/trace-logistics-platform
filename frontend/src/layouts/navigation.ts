@@ -145,7 +145,7 @@ export const navigation: NavSection[] = [
         permission: "shipments.read",
         internalOnly: true,
       },
-      { label: "Entregas", icon: MapPinCheck, permission: "shipments.read" },
+      { label: "Entregas", icon: MapPinCheck, to: "/entregas", permission: "deliveries.read" },
     ],
   },
   {

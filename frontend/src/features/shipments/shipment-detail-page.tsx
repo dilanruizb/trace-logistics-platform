@@ -25,6 +25,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/features/auth/auth-context"
 import { useCustomerScope } from "@/features/customers/use-customers"
 import { destinationAddress, destinationContact } from "@/features/requests/request-format"
+import { DeliveryHistorySection } from "@/features/deliveries/delivery-history-section"
+import { DELIVERY_HISTORY_STATUSES } from "@/features/deliveries/delivery-rules"
 import { PackageFormDialog } from "@/features/shipments/package-form-dialog"
 import { ReferenceDialog } from "@/features/shipments/reference-dialog"
 import { ReturnDialog } from "@/features/shipments/return-dialog"
@@ -332,6 +334,17 @@ export function ShipmentDetailPage() {
           <TrackingTimeline shipmentId={shipment.id} />
         </CardContent>
       </Card>
+
+      {DELIVERY_HISTORY_STATUSES.includes(shipment.status) && hasPermission("deliveries.read") && (
+        <Card className="gap-4">
+          <CardHeader>
+            <CardTitle className="text-base">Entregas</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <DeliveryHistorySection shipmentId={shipment.id} />
+          </CardContent>
+        </Card>
+      )}
 
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
       <ReasonDialog request={reason} onClose={() => setReason(null)} />

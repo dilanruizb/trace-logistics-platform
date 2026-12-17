@@ -14,6 +14,8 @@ import { CategoriesPage } from "@/features/categories/categories-page"
 import { CustomerDetailPage } from "@/features/customers/customer-detail-page"
 import { CustomersPage } from "@/features/customers/customers-page"
 import { DiscrepanciesPage } from "@/features/discrepancies/discrepancies-page"
+import { DeliveriesPage } from "@/features/deliveries/deliveries-page"
+import { DeliveryDetailPage } from "@/features/deliveries/delivery-detail-page"
 import { DispatchDetailPage } from "@/features/dispatches/dispatch-detail-page"
 import { DispatchManifestPage } from "@/features/dispatches/dispatch-manifest-page"
 import { DispatchesPage } from "@/features/dispatches/dispatches-page"
@@ -208,6 +210,8 @@ export const routes: RouteObject[] = [
       guarded("despachos", "shipments.read", <DispatchesPage />, true),
       guarded("despachos/:dispatchId", "shipments.read", <DispatchDetailPage />, true),
       guarded("despachos/:dispatchId/manifiesto", "shipments.read", <DispatchManifestPage />, true),
+      guarded("entregas", "deliveries.read", <DeliveriesPage />),
+      guarded("entregas/:shipmentId", "deliveries.read", <DeliveryDetailPage />),
       guarded("transportistas", "carriers.read", <CarriersPage />, true),
       guarded("transportistas/:carrierId", "carriers.read", <CarrierDetailPage />, true),
       { path: "403", element: <ForbiddenPage /> },

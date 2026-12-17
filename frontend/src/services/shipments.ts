@@ -42,6 +42,7 @@ export function listShipments(
     dispatch_id: params.dispatch_id,
     date_from: params.date_from,
     date_to: params.date_to,
+    delivery_state: params.delivery_state,
   })
   return apiClient.get<Page<Shipment>>(`/shipments${query}`, { signal: options.signal })
 }

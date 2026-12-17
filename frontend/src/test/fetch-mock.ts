@@ -12,6 +12,8 @@ export interface CapturedRequest {
   search: string
   headers: Headers
   body: unknown
+  /** Cuerpo multipart (`FormData`), si la petición lo envió. */
+  form: FormData | undefined
   credentials: RequestCredentials | undefined
 }
 
@@ -43,6 +45,7 @@ export function mockApi(routes: MockRoutes = {}) {
       search: url.search,
       headers: new Headers(init?.headers),
       body: typeof rawBody === "string" ? (JSON.parse(rawBody) as unknown) : undefined,
+      form: rawBody instanceof FormData ? rawBody : undefined,
       credentials: init?.credentials,
     }
     requests.push(request)

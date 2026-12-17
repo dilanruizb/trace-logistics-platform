@@ -103,6 +103,19 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, string>> = {
     "El pedido tiene envíos pendientes o preparados. Cancelalos antes de cancelar el pedido.",
   role_not_allowed_for_carrier_user:
     "A un usuario de transportista solo se le puede asignar el rol Transportista.",
+  shipment_not_deliverable:
+    "El envío no está en reparto: solo se registra una entrega mientras está En reparto (o se reprograma una entrega fallida). Actualizá la pantalla.",
+  delivery_exceeds_pending:
+    "La cantidad entregada supera lo que todavía está pendiente de entrega. Revisá las cantidades.",
+  evidence_required:
+    "Una entrega completa o parcial necesita al menos una evidencia válida (firma o foto). Una evidencia válida no se puede anular si es la última.",
+  max_delivery_attempts_reached:
+    "Se alcanzó el máximo de intentos de entrega: ya no se puede reprogramar, solo devolver el envío.",
+  evidence_already_voided: "La evidencia ya fue anulada.",
+  nothing_pending: "El envío no tiene cantidades pendientes de entrega.",
+  nothing_to_return: "No hay cantidades pendientes para devolver: el envío ya fue entregado.",
+  idempotency_conflict:
+    "Esta entrega ya se había registrado con otros datos o para otro envío. Actualizá la pantalla antes de volver a intentar.",
   invalid_signature: "La firma de la integración no es válida.",
   concurrency_conflict:
     "Otra operación modificó estos datos al mismo tiempo. Actualizá la pantalla y volvé a intentar.",

@@ -48,6 +48,9 @@ export const PERMISSION_CODES = [
   "shipments.track",
   "carriers.read",
   "carriers.manage",
+  "deliveries.read",
+  "deliveries.record",
+  "deliveries.manage",
   "reports.read",
   "audit.read",
 ] as const

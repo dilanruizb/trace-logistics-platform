@@ -7,6 +7,9 @@ import { PageHeader } from "@/components/page-header"
 import { ShipmentStatusBadge } from "@/components/shipment-badges"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { DeliveryHistorySection } from "@/features/deliveries/delivery-history-section"
+import { DELIVERY_HISTORY_STATUSES } from "@/features/deliveries/delivery-rules"
+import { useAuth } from "@/features/auth/auth-context"
 import { destinationAddress } from "@/features/requests/request-format"
 import { safeTrackingUrl } from "@/features/shipments/shipment-rules"
 import { TrackingSearchForm } from "@/features/shipments/tracking-search-form"
@@ -19,6 +22,7 @@ export function TrackingLookupPage() {
   const { code = "" } = useParams()
   const { data, error, isPending, isError, isFetching, refetch } = useShipmentByTracking(code)
   const externalUrl = safeTrackingUrl(data?.tracking_url)
+  const { hasPermission } = useAuth()
 
   return (
     <div className="flex flex-col gap-6">
@@ -98,6 +102,16 @@ export function TrackingLookupPage() {
               <TrackingTimeline shipmentId={data.id} />
             </CardContent>
           </Card>
+          {DELIVERY_HISTORY_STATUSES.includes(data.status) && hasPermission("deliveries.read") && (
+            <Card className="gap-4">
+              <CardHeader>
+                <CardTitle className="text-base">Entregas</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <DeliveryHistorySection shipmentId={data.id} showLink={false} />
+              </CardContent>
+            </Card>
+          )}
         </>
       )}
     </div>

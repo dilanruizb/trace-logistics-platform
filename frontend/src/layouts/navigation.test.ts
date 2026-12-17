@@ -84,6 +84,12 @@ describe("filterNavigation", () => {
     expect(byLabel.get("Aprobaciones")).toBe("/aprobaciones")
   })
 
+  it("Entregas tiene ruta y exige deliveries.read", () => {
+    const item = navigation.flatMap((s) => s.items).find((i) => i.label === "Entregas")
+    expect(item?.to).toBe("/entregas")
+    expect(item?.permission).toBe("deliveries.read")
+  })
+
   it("elimina las secciones que quedan vacías", () => {
     const sections = filterNavigation(navigation, () => false).map((s) => s.title)
     expect(sections).not.toContain("Administración")

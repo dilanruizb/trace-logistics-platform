@@ -24,6 +24,11 @@ DEMO_PASSWORD = "Trace-Demo-2026!"
 
 # Tables with per-test data (reference data -- permissions, system roles -- is preserved).
 TRANSACTIONAL_TABLES = (
+    # Etapa 7: delivery attempts, evidences and reschedules.
+    "delivery_reschedules",
+    "delivery_evidences",
+    "delivery_attempt_items",
+    "delivery_attempts",
     # Etapa 6: shipments, dispatches and carriers (users.carrier_id is cleared by TRUNCATE users).
     "shipment_tracking_events",
     "shipment_items",

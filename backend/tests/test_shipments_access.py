@@ -300,7 +300,13 @@ def test_carrier_user_profile(client, env, carrier_headers):
     assert me["user_type"] == "external"
     assert me["carrier"] == {"id": env["carrier"]["id"], "name": env["carrier"]["name"]}
     assert me["customer"] is None
-    assert me["permissions"] == ["shipments.read", "shipments.track"]
+    # Etapa 7: the carrier user also reads and records deliveries (never deliveries.manage).
+    assert sorted(me["permissions"]) == [
+        "deliveries.read",
+        "deliveries.record",
+        "shipments.read",
+        "shipments.track",
+    ]
     assert [r["name"] for r in me["roles"]] == ["CARRIER"]
 
 
@@ -443,7 +449,8 @@ def test_carrier_user_cannot_manage_or_see_internal_data(client, env, world, car
 def test_carrier_permissions_are_clipped_even_with_another_role(
     app, client, env, world, carrier_headers
 ):
-    """A carrier user holding SUPERVISOR through the database still only gets read / track."""
+    """A carrier user holding SUPERVISOR through the database still only gets read / track and
+    the delivery read / record permissions (never ``deliveries.manage``)."""
     with app.app_context():
         try:
             db.session.execute(
@@ -460,7 +467,13 @@ def test_carrier_permissions_are_clipped_even_with_another_role(
         finally:
             db.session.remove()
     me = ok(client.get(f"{API}/auth/me", headers=carrier_headers))
-    assert set(me["permissions"]) <= {"shipments.read", "shipments.track"}
+    assert set(me["permissions"]) <= {
+        "shipments.read",
+        "shipments.track",
+        "deliveries.read",
+        "deliveries.record",
+    }
+    assert "deliveries.manage" not in me["permissions"]
     assert_error(mark_ready(client, carrier_headers, world["pending"]), 403)
     assert client.get(f"{API}/inventory/balances", headers=carrier_headers).status_code == 403
     assert client.get(f"{API}/dispatches", headers=carrier_headers).status_code == 403

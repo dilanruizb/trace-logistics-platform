@@ -71,12 +71,15 @@ ORDER_PERMISSIONS = {
 }
 # Etapa 6 (migration 6a1f0c9d2e47): carriers and shipment tracking permissions.
 SHIPMENT_PERMISSIONS = {"carriers.read", "carriers.manage", "shipments.track"}
+# Etapa 7 (migration 7b3e5a1c8d02): deliveries and evidences permissions.
+DELIVERY_PERMISSIONS = {"deliveries.read", "deliveries.record", "deliveries.manage"}
 PERMISSION_CATALOG = (
     PERMISSION_CATALOG
     | CATALOG_PERMISSIONS
     | INVENTORY_PERMISSIONS
     | ORDER_PERMISSIONS
     | SHIPMENT_PERMISSIONS
+    | DELIVERY_PERMISSIONS
 )
 
 SYSTEM_ROLES = {
@@ -98,7 +101,8 @@ SYSTEM_ROLES = {
         "reports.read",
         "carriers.read",
         "shipments.track",
-    },
+    }
+    | DELIVERY_PERMISSIONS,
     "RECEIVING_OPERATOR": {
         "customers.read",
         "products.read",
@@ -141,8 +145,9 @@ SYSTEM_ROLES = {
         "picking.read",
         "carriers.read",
         "shipments.track",
-    },
-    "CARRIER": {"shipments.read", "shipments.track"},
+    }
+    | DELIVERY_PERMISSIONS,
+    "CARRIER": {"shipments.read", "shipments.track", "deliveries.read", "deliveries.record"},
     "AUDITOR": {
         "users.read",
         "roles.read",
@@ -158,6 +163,7 @@ SYSTEM_ROLES = {
         "orders.read",
         "picking.read",
         "carriers.read",
+        "deliveries.read",
     },
     "CUSTOMER_USER": {
         "customers.read",
@@ -169,6 +175,7 @@ SYSTEM_ROLES = {
         "receipts.read",
         "requests.read",
         "orders.read",
+        "deliveries.read",
     },
 }
 

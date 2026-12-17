@@ -51,7 +51,7 @@ def test_login_ok_returns_auth_response(client, login):
     assert me["user_type"] == "internal"
     assert me["customer"] is None and me["carrier"] is None
     assert [(r["name"], r["customer_id"]) for r in me["roles"]] == [("SUPER_ADMIN", None)]
-    assert len(me["permissions"]) == 45
+    assert len(me["permissions"]) == 48
     assert me["permissions"] == sorted(me["permissions"])
 
     # The access token works right away.

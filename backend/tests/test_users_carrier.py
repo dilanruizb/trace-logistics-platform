@@ -211,7 +211,12 @@ def test_carrier_user_logs_in_with_carrier_in_the_profile(
     me = response.get_json()["user"]
     assert me["carrier"] == {"id": carrier["id"], "name": carrier["name"]}
     assert me["user_type"] == "external" and me["customer"] is None
-    assert me["permissions"] == ["shipments.read", "shipments.track"]
+    assert sorted(me["permissions"]) == [
+        "deliveries.read",
+        "deliveries.record",
+        "shipments.read",
+        "shipments.track",
+    ]
 
 
 def test_disabled_carrier_blocks_its_users(client, admin_headers, auth_headers, login):

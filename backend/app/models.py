@@ -14,6 +14,12 @@ from app.modules.carriers.models import (
 )
 from app.modules.categories.models import Category
 from app.modules.customers.models import Customer, CustomerContact
+from app.modules.deliveries.models import (
+    DeliveryAttempt,
+    DeliveryAttemptItem,
+    DeliveryEvidence,
+    DeliveryReschedule,
+)
 from app.modules.inventory.models import (
     InventoryBalance,
     InventoryMovement,
@@ -63,6 +69,10 @@ __all__ = [
     "Category",
     "Customer",
     "CustomerContact",
+    "DeliveryAttempt",
+    "DeliveryAttemptItem",
+    "DeliveryEvidence",
+    "DeliveryReschedule",
     "Dispatch",
     "DispatchDocument",
     "InventoryBalance",

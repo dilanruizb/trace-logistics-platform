@@ -396,6 +396,12 @@ class ShipmentItem(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
         ),
         sa.CheckConstraint("quantity > 0", name="quantity_positive"),
         sa.CheckConstraint("serial_id IS NULL OR quantity = 1", name="serial_single_unit"),
+        sa.UniqueConstraint("id", "customer_id", name="uq_shipment_items_id_customer_id"),
+        sa.CheckConstraint("delivered_quantity >= 0", name="delivered_not_negative"),
+        sa.CheckConstraint("returned_quantity >= 0", name="returned_not_negative"),
+        sa.CheckConstraint(
+            "delivered_quantity + returned_quantity <= quantity", name="delivery_within_quantity"
+        ),
     )
 
     package_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, nullable=False, index=True)
@@ -409,6 +415,13 @@ class ShipmentItem(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
     lot_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True, index=True)
     serial_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True, index=True)
     quantity: Mapped[Decimal] = mapped_column(QTY, nullable=False)
+    # Etapa 7: only grow (``trg_shipment_items_delivery_monotonic``); pending = quantity - both.
+    delivered_quantity: Mapped[Decimal] = mapped_column(
+        QTY, nullable=False, default=Decimal("0"), server_default=sa.text("0")
+    )
+    returned_quantity: Mapped[Decimal] = mapped_column(
+        QTY, nullable=False, default=Decimal("0"), server_default=sa.text("0")
+    )
 
     package: Mapped[ShipmentPackage] = relationship(
         back_populates="items",

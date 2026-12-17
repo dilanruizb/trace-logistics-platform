@@ -485,6 +485,10 @@ class OrderLine(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
         sa.CheckConstraint("returned_quantity >= 0", name="returned_not_negative"),
         sa.CheckConstraint("shipped_quantity <= picked_quantity", name="shipped_within_picked"),
         sa.CheckConstraint("returned_quantity <= shipped_quantity", name="returned_within_shipped"),
+        sa.CheckConstraint("delivered_quantity >= 0", name="delivered_not_negative"),
+        sa.CheckConstraint(
+            "delivered_quantity <= shipped_quantity", name="delivered_within_shipped"
+        ),
     )
 
     order_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, nullable=False, index=True)
@@ -506,6 +510,10 @@ class OrderLine(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
         QTY, nullable=False, default=Decimal("0"), server_default=sa.text("0")
     )
     returned_quantity: Mapped[Decimal] = mapped_column(
+        QTY, nullable=False, default=Decimal("0"), server_default=sa.text("0")
+    )
+    # Etapa 7 (informative): units delivered; only grows (``trg_order_lines_delivered_monotonic``).
+    delivered_quantity: Mapped[Decimal] = mapped_column(
         QTY, nullable=False, default=Decimal("0"), server_default=sa.text("0")
     )
     reservation_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True, unique=True)

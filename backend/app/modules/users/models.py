@@ -13,18 +13,25 @@ from app.core.models_base import CreatedAtMixin, TimestampMixin, UUIDPrimaryKeyM
 from app.extensions import db
 
 if TYPE_CHECKING:
+    from app.modules.carriers.models import Carrier
     from app.modules.customers.models import Customer
 
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
     """Platform user.
 
-    ``customer_id`` NULL = internal user (logistics operator staff);
-    NOT NULL = external user belonging to that customer (immutable once created).
+    ``customer_id`` and ``carrier_id`` both NULL = internal user (logistics operator staff);
+    ``customer_id`` NOT NULL = external user of that customer; ``carrier_id`` NOT NULL = external
+    user of that carrier (Etapa 6). They are mutually exclusive (``ck_users_scope_exclusive``) and
+    ``carrier_id`` is immutable once created (``trg_users_carrier_immutable``). Which roles a
+    carrier user may hold (only CARRIER) is enforced by the services, not by the database.
     """
 
     __tablename__ = "users"
-    __table_args__ = (sa.CheckConstraint("email = lower(email)", name="email_lowercase"),)
+    __table_args__ = (
+        sa.CheckConstraint("email = lower(email)", name="email_lowercase"),
+        sa.CheckConstraint("customer_id IS NULL OR carrier_id IS NULL", name="scope_exclusive"),
+    )
 
     email: Mapped[str] = mapped_column(sa.String(254), nullable=False, unique=True)
     password_hash: Mapped[str] = mapped_column(sa.String(255), nullable=False)
@@ -39,11 +46,15 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
     customer_id: Mapped[uuid.UUID | None] = mapped_column(
         sa.Uuid, sa.ForeignKey("customers.id", ondelete="RESTRICT"), nullable=True, index=True
     )
+    carrier_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.Uuid, sa.ForeignKey("carriers.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     last_login_at: Mapped[datetime | None] = mapped_column(
         sa.DateTime(timezone=True), nullable=True
     )
 
     customer: Mapped[Customer | None] = relationship(foreign_keys=[customer_id])
+    carrier: Mapped[Carrier | None] = relationship(foreign_keys=[carrier_id])
     role_assignments: Mapped[list[UserRole]] = relationship(
         back_populates="user",
         foreign_keys="UserRole.user_id",
@@ -53,7 +64,11 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
 
     @property
     def is_internal(self) -> bool:
-        return self.customer_id is None
+        return self.customer_id is None and self.carrier_id is None
+
+    @property
+    def is_carrier_user(self) -> bool:
+        return self.carrier_id is not None
 
     def __repr__(self) -> str:
         return f"<User {self.id} {self.email}>"

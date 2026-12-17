@@ -6,6 +6,12 @@ Alembic autogenerate sees all tables. Owned by the database engineer.
 
 from app.modules.approvals.models import ApprovalPolicy, RequestApproval
 from app.modules.auth.models import AuthSession, LoginAttempt, RefreshToken
+from app.modules.carriers.models import (
+    Carrier,
+    CarrierContact,
+    CarrierCoverage,
+    CarrierService,
+)
 from app.modules.categories.models import Category
 from app.modules.customers.models import Customer, CustomerContact
 from app.modules.inventory.models import (
@@ -36,15 +42,29 @@ from app.modules.receipts.models import (
     ReceiptOrder,
     ReceiptOrderLine,
 )
+from app.modules.shipments.models import (
+    Dispatch,
+    DispatchDocument,
+    Shipment,
+    ShipmentItem,
+    ShipmentPackage,
+    ShipmentTrackingEvent,
+)
 from app.modules.users.models import Permission, Role, RolePermission, User, UserRole
 from app.modules.warehouses.models import Location, Warehouse
 
 __all__ = [
     "ApprovalPolicy",
     "AuthSession",
+    "Carrier",
+    "CarrierContact",
+    "CarrierCoverage",
+    "CarrierService",
     "Category",
     "Customer",
     "CustomerContact",
+    "Dispatch",
+    "DispatchDocument",
     "InventoryBalance",
     "InventoryMovement",
     "InventoryReservation",
@@ -78,6 +98,10 @@ __all__ = [
     "Role",
     "RolePermission",
     "Serial",
+    "Shipment",
+    "ShipmentItem",
+    "ShipmentPackage",
+    "ShipmentTrackingEvent",
     "User",
     "UserRole",
     "Warehouse",

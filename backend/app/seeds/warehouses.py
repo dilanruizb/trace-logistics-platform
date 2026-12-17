@@ -2,8 +2,9 @@
 
 Master data only: it never creates stock, receipts or inventory movements. Two warehouses with a
 small storage hierarchy (zone > aisle > shelf > level > positions) and the special locations
-RECEIVING, INSPECTION, DAMAGED and DISPATCH (Etapa 5: picking staging area; added to existing
-demo warehouses on the next run). Rows are matched by natural keys (warehouse code, location
+RECEIVING, INSPECTION, DAMAGED, DISPATCH (Etapa 5: picking staging area) and RETURNS (Etapa 6:
+destination of returned shipments, goods enter in INSPECTION status); the newer ones are added to
+existing demo warehouses on the next run. Rows are matched by natural keys (warehouse code, location
 ``full_code``) and never overwritten.
 """
 
@@ -78,6 +79,13 @@ LOCATIONS: tuple[_LocationSpec, ...] = (
         "location_type": "SPECIAL",
         "special_purpose": "DISPATCH",
         "name": "Área de despacho",
+    },
+    # Etapa 6: where returned shipments are received (always as INSPECTION stock).
+    {
+        "path": ("DEVOLUCIONES",),
+        "location_type": "SPECIAL",
+        "special_purpose": "RETURNS",
+        "name": "Devoluciones",
     },
 )
 

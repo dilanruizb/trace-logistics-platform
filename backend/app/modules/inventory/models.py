@@ -39,6 +39,8 @@ MOVEMENT_TYPES = (
     "TRANSFER_OUT",
     "TRANSFER_IN",
     "REVERSAL",
+    "SHIPMENT_OUT",  # Etapa 6: dispatch confirmation (from side only)
+    "RETURN_IN",  # Etapa 6: returned shipment into a RETURNS location (to side only)
 )
 TRANSFER_STATUSES = ("IN_TRANSIT", "RECEIVED", "CANCELLED")
 RESERVATION_STATUSES = ("ACTIVE", "RELEASED", "CONSUMED")
@@ -223,6 +225,14 @@ class InventoryMovement(UUIDPrimaryKeyMixin, CreatedAtMixin, db.Model):
             name="reversal_reference",
         ),
         sa.CheckConstraint("serial_id IS NULL OR quantity = 1", name="serial_single_unit"),
+        sa.CheckConstraint(
+            "movement_type NOT IN ('SHIPMENT_OUT', 'RETURN_IN') "
+            "OR (movement_type = 'SHIPMENT_OUT' "
+            "AND from_location_id IS NOT NULL AND to_location_id IS NULL) "
+            "OR (movement_type = 'RETURN_IN' "
+            "AND to_location_id IS NOT NULL AND from_location_id IS NULL)",
+            name="shipment_sides",
+        ),
     )
 
     number: Mapped[str] = mapped_column(

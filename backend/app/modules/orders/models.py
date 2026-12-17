@@ -52,6 +52,8 @@ ORDER_STATUSES = (
     "IN_PICKING",
     "PARTIALLY_PICKED",
     "PICKED",
+    "PARTIALLY_SHIPPED",
+    "SHIPPED",
     "CANCELLED",
 )
 ATTACHMENT_CONTENT_TYPES = ("image/jpeg", "image/png", "image/webp", "application/pdf")
@@ -418,6 +420,14 @@ class Order(UUIDPrimaryKeyMixin, TimestampMixin, AuditUserMixin, db.Model):
         foreign_keys="OrderLine.order_id",
         primaryjoin="Order.id == OrderLine.order_id",
     )
+    shipments = relationship(
+        "Shipment",
+        lazy="selectin",
+        viewonly=True,
+        order_by="Shipment.created_at, Shipment.id",
+        foreign_keys="Shipment.order_id",
+        primaryjoin="Order.id == Shipment.order_id",
+    )
     picking_orders = relationship(
         "PickingOrder",
         lazy="selectin",
@@ -429,10 +439,12 @@ class Order(UUIDPrimaryKeyMixin, TimestampMixin, AuditUserMixin, db.Model):
 
 
 class OrderLine(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
-    """Product line of an order with its approved, picked and short (accepted) quantities.
+    """Product line of an order with its approved, picked, short (accepted) and shipped quantities.
 
-    ``pending = approved - picked - short``. ``reservation_id`` is the ACTIVE reservation of the
-    line (``reference_type = 'order_line'``, ``reference_id = id``), NULL when nothing is reserved.
+    ``pending = approved - picked - short``; ``shipped <= picked`` (Etapa 6) and
+    ``returned <= shipped`` (returned goods go to a RETURNS location, not back to the reservation).
+    ``reservation_id`` is the ACTIVE reservation of the line
+    (``reference_type = 'order_line'``, ``reference_id = id``), NULL when nothing is reserved.
     """
 
     __tablename__ = "order_lines"
@@ -469,6 +481,10 @@ class OrderLine(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
             "picked_quantity + short_quantity <= approved_quantity",
             name="picked_short_within_approved",
         ),
+        sa.CheckConstraint("shipped_quantity >= 0", name="shipped_not_negative"),
+        sa.CheckConstraint("returned_quantity >= 0", name="returned_not_negative"),
+        sa.CheckConstraint("shipped_quantity <= picked_quantity", name="shipped_within_picked"),
+        sa.CheckConstraint("returned_quantity <= shipped_quantity", name="returned_within_shipped"),
     )
 
     order_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, nullable=False, index=True)
@@ -484,6 +500,12 @@ class OrderLine(UUIDPrimaryKeyMixin, TimestampMixin, db.Model):
         QTY, nullable=False, default=Decimal("0"), server_default=sa.text("0")
     )
     short_quantity: Mapped[Decimal] = mapped_column(
+        QTY, nullable=False, default=Decimal("0"), server_default=sa.text("0")
+    )
+    shipped_quantity: Mapped[Decimal] = mapped_column(
+        QTY, nullable=False, default=Decimal("0"), server_default=sa.text("0")
+    )
+    returned_quantity: Mapped[Decimal] = mapped_column(
         QTY, nullable=False, default=Decimal("0"), server_default=sa.text("0")
     )
     reservation_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True, unique=True)

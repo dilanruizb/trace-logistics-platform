@@ -108,9 +108,11 @@ def test_summary_distinguishes_every_quantity(client, admin_headers, demo_data):
         "blocked_quantity": "1.000",
         "inspection_quantity": "2.000",
         "in_transit_quantity": "0.000",
+        "outbound_in_transit_quantity": "0.000",
     }
     dest = summary_row(client, admin_headers, product["id"], wh2["warehouse"])
     assert dest["in_transit_quantity"] == "2.000"
+    assert dest["outbound_in_transit_quantity"] == "0.000"
     assert dest["physical_quantity"] == "0.000" and dest["available_quantity"] == "0.000"
 
     [available] = balances(

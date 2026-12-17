@@ -25,8 +25,9 @@ def test_seed_demo_creates_warehouses_idempotently(app):
     assert second.exit_code == 0, second.output
     assert "warehouses=2" in first.output and "warehouses=0" in second.output
     assert _scalar(app, "SELECT count(*) FROM warehouses") == 2
-    # 12 per warehouse since Etapa 5 (+ the DESPACHO dispatch staging location).
-    assert _scalar(app, "SELECT count(*) FROM locations") == 26
+    # 14 per warehouse since Etapa 6 (+ DESPACHO since Etapa 5 and DEVOLUCIONES, the RETURNS
+    # special location).
+    assert _scalar(app, "SELECT count(*) FROM locations") == 28
     assert (
         _scalar(
             app,
@@ -47,7 +48,7 @@ def test_seed_demo_creates_warehouses_idempotently(app):
     )
     assert rows == 2
     # DESPACHO holds picked goods until dispatch: storable as well.
-    assert _scalar(app, "SELECT count(*) FROM locations WHERE is_storable") == 16
+    assert _scalar(app, "SELECT count(*) FROM locations WHERE is_storable") == 18
 
 
 @pytest.mark.usefixtures("demo_data")

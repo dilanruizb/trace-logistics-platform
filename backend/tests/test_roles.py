@@ -12,7 +12,7 @@ pytestmark = pytest.mark.usefixtures("demo_data")
 def test_list_permissions(client, auth_headers):
     perms = client.get("/api/v1/permissions", headers=auth_headers(AUDITOR)).get_json()
 
-    assert len(perms) == 42
+    assert len(perms) == 45
     assert all(set(p) == {"id", "code", "description"} for p in perms)
     assert [p["code"] for p in perms] == sorted(p["code"] for p in perms)
 
@@ -39,7 +39,7 @@ def test_list_roles(client, admin_headers):
         "warehouses.read",
     ]
     assert all(r["is_system_role"] for r in roles.values())
-    assert len(roles["SUPER_ADMIN"]["permissions"]) == 42
+    assert len(roles["SUPER_ADMIN"]["permissions"]) == 45
 
 
 def test_create_role(client, admin_headers):

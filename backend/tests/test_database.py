@@ -69,8 +69,14 @@ ORDER_PERMISSIONS = {
     "picking.manage",
     "picking.execute",
 }
+# Etapa 6 (migration 6a1f0c9d2e47): carriers and shipment tracking permissions.
+SHIPMENT_PERMISSIONS = {"carriers.read", "carriers.manage", "shipments.track"}
 PERMISSION_CATALOG = (
-    PERMISSION_CATALOG | CATALOG_PERMISSIONS | INVENTORY_PERMISSIONS | ORDER_PERMISSIONS
+    PERMISSION_CATALOG
+    | CATALOG_PERMISSIONS
+    | INVENTORY_PERMISSIONS
+    | ORDER_PERMISSIONS
+    | SHIPMENT_PERMISSIONS
 )
 
 SYSTEM_ROLES = {
@@ -90,6 +96,8 @@ SYSTEM_ROLES = {
         "shipments.read",
         "shipments.manage",
         "reports.read",
+        "carriers.read",
+        "shipments.track",
     },
     "RECEIVING_OPERATOR": {
         "customers.read",
@@ -131,8 +139,10 @@ SYSTEM_ROLES = {
         "warehouses.read",
         "orders.read",
         "picking.read",
+        "carriers.read",
+        "shipments.track",
     },
-    "CARRIER": {"shipments.read"},
+    "CARRIER": {"shipments.read", "shipments.track"},
     "AUDITOR": {
         "users.read",
         "roles.read",
@@ -147,6 +157,7 @@ SYSTEM_ROLES = {
         "requests.read",
         "orders.read",
         "picking.read",
+        "carriers.read",
     },
     "CUSTOMER_USER": {
         "customers.read",

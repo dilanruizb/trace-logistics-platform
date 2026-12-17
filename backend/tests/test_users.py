@@ -31,6 +31,8 @@ SUMMARY_KEYS = {
     "user_type",
     "customer_id",
     "customer_name",
+    "carrier_id",
+    "carrier_name",
     "last_login_at",
     "created_at",
 }

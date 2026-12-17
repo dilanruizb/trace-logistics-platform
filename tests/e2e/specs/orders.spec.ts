@@ -289,10 +289,16 @@ test.describe("Pedidos", () => {
     ).toContainText("faltante 1");
 
     await page.getByRole("button", { name: "Completar", exact: true }).click();
+    const completed = page.waitForResponse(
+      (response) =>
+        /\/picking-orders\/[^/]+\/complete$/.test(response.url()) &&
+        response.request().method() === "POST",
+    );
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Completar" })
       .click();
+    expect((await completed).ok()).toBe(true);
     await expect(page.getByText("Completada", { exact: true }).first()).toBeVisible();
 
     // ---------------------------------------------------------------- 5) cierre del faltante

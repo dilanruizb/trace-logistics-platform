@@ -24,6 +24,17 @@ DEMO_PASSWORD = "Trace-Demo-2026!"
 
 # Tables with per-test data (reference data -- permissions, system roles -- is preserved).
 TRANSACTIONAL_TABLES = (
+    # Etapa 6: shipments, dispatches and carriers (users.carrier_id is cleared by TRUNCATE users).
+    "shipment_tracking_events",
+    "shipment_items",
+    "shipment_packages",
+    "shipments",
+    "dispatch_documents",
+    "dispatches",
+    "carrier_coverage",
+    "carrier_contacts",
+    "carrier_services",
+    "carriers",
     # Etapa 5: requests, approvals, orders and picking (approval_policies: the migration's default
     # global policy is captured in ``_reference_snapshot`` and restored by ``_reset_state``).
     "picking_differences",

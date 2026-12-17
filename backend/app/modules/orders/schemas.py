@@ -316,7 +316,7 @@ def reserved_open(line: Any) -> Decimal:
     reservation = line.reservation
     if reservation is None or reservation.status != "ACTIVE":
         return ZERO
-    return max(reservation.quantity - line.picked_quantity, ZERO)
+    return max(reservation.quantity - max(line.picked_quantity - line.shipped_quantity, ZERO), ZERO)
 
 
 def pending(line: Any) -> Decimal:
@@ -336,6 +336,8 @@ class OrderLineSchema(ma.Schema):
     approved_quantity = quantity_out()
     reserved_quantity = ma.fields.Function(lambda line: _qty(reserved_open(line)), required=True)
     picked_quantity = quantity_out()
+    shipped_quantity = quantity_out()
+    returned_quantity = quantity_out()
     short_quantity = quantity_out()
     pending_quantity = ma.fields.Function(lambda line: _qty(pending(line)), required=True)
     reservation_id = ma.fields.UUID(allow_none=True, required=True)
@@ -344,6 +346,13 @@ class OrderLineSchema(ma.Schema):
 class PickingRefSchema(ma.Schema):
     id = ma.fields.UUID(required=True)
     number = ma.fields.String(required=True)
+    status = ma.fields.String(required=True)
+
+
+class ShipmentRefSchema(ma.Schema):
+    id = ma.fields.UUID(required=True)
+    number = ma.fields.String(required=True)
+    tracking_code = ma.fields.String(required=True)
     status = ma.fields.String(required=True)
 
 
@@ -366,6 +375,7 @@ class OrderSchema(AuditFieldsSchema):
     picking_orders = ma.fields.List(
         ma.fields.Nested(PickingRefSchema), attribute="picking_refs", required=True
     )
+    shipments = ma.fields.List(ma.fields.Nested(ShipmentRefSchema), required=True)
     ready_for_dispatch = ma.fields.Boolean(required=True)
     cancelled_reason = ma.fields.String(allow_none=True, required=True)
 

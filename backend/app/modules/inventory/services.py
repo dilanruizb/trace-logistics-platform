@@ -96,7 +96,17 @@ PRODUCT_HAS_OPERATIONS = (
 )
 TRACKING_MISMATCH = "El lote o la serie no coinciden con el tipo de seguimiento del producto."
 
-NOT_REVERSIBLE_TYPES = ("REVERSAL", "RECEIPT", "TRANSFER_OUT", "TRANSFER_IN")
+# SHIPMENT_OUT / RETURN_IN belong to a shipment (Etapa 6): they are corrected through the shipment
+# flow (return, cancellation), never reversed one by one.
+NOT_REVERSIBLE_TYPES = (
+    "REVERSAL",
+    "RECEIPT",
+    "TRANSFER_OUT",
+    "TRANSFER_IN",
+    "SHIPMENT_OUT",
+    "RETURN_IN",
+)
+OUTBOUND_TRANSIT_STATUSES = ("DISPATCHED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "FAILED_DELIVERY")
 STATUS_TRANSITIONS = {
     ("AVAILABLE", "BLOCKED"),
     ("BLOCKED", "AVAILABLE"),
@@ -692,6 +702,124 @@ def check_consistency() -> list[dict[str, Any]]:
                 "order_line_id": reference_id,
             }
         )
+    differences.extend(_check_shipment_consistency())
+    return differences
+
+
+def _check_shipment_consistency() -> list[dict[str, Any]]:
+    """Etapa 6: what left the warehouse matches the shipments.
+
+    - ``shipped_quantity`` of every order line = its items in shipments that were dispatched;
+    - every dispatched shipment has SHIPMENT_OUT movements for exactly its items (per product)
+      and, once RETURNED, RETURN_IN movements for the same quantity (none otherwise);
+    - ``returned_quantity`` of every line = its items in RETURNED shipments.
+    """
+    from app.modules.orders.models import OrderLine
+    from app.modules.shipments.models import (
+        SHIPMENT_DISPATCHED_STATUSES,
+        Shipment,
+        ShipmentItem,
+    )
+
+    differences: list[dict[str, Any]] = []
+    si, sh, ol = ShipmentItem, Shipment, OrderLine
+    shipped = (
+        sa.select(si.order_line_id, sa.func.sum(si.quantity).label("total"))
+        .join(sh, sh.id == si.shipment_id)
+        .where(sh.status.in_(SHIPMENT_DISPATCHED_STATUSES))
+        .group_by(si.order_line_id)
+        .subquery("shipped")
+    )
+    returned = (
+        sa.select(si.order_line_id, sa.func.sum(si.quantity).label("total"))
+        .join(sh, sh.id == si.shipment_id)
+        .where(sh.status == "RETURNED")
+        .group_by(si.order_line_id)
+        .subquery("returned")
+    )
+    line_rows = db.session.execute(
+        sa.select(
+            ol.id,
+            ol.shipped_quantity,
+            sa.func.coalesce(shipped.c.total, 0),
+            ol.returned_quantity,
+            sa.func.coalesce(returned.c.total, 0),
+        )
+        .select_from(ol)
+        .outerjoin(shipped, shipped.c.order_line_id == ol.id)
+        .outerjoin(returned, returned.c.order_line_id == ol.id)
+        .where(
+            sa.or_(
+                ol.shipped_quantity != sa.func.coalesce(shipped.c.total, 0),
+                ol.returned_quantity != sa.func.coalesce(returned.c.total, 0),
+            )
+        )
+    ).all()
+    for line_id, line_shipped, items_shipped, line_returned, items_returned in line_rows:
+        differences.append(
+            {
+                "kind": "order_line_shipped",
+                "order_line_id": str(line_id),
+                "line_shipped": fmt(Decimal(line_shipped)),
+                "shipment_items_shipped": fmt(Decimal(items_shipped)),
+                "line_returned": fmt(Decimal(line_returned)),
+                "shipment_items_returned": fmt(Decimal(items_returned)),
+            }
+        )
+
+    m = InventoryMovement
+    for movement_type, statuses in (
+        ("SHIPMENT_OUT", SHIPMENT_DISPATCHED_STATUSES),
+        ("RETURN_IN", ("RETURNED",)),
+    ):
+        items = (
+            sa.select(
+                si.shipment_id.label("shipment_id"),
+                si.product_id.label("product_id"),
+                sa.func.sum(si.quantity).label("total"),
+            )
+            .join(sh, sh.id == si.shipment_id)
+            .where(sh.status.in_(statuses))
+            .group_by(si.shipment_id, si.product_id)
+            .subquery("items")
+        )
+        moved = (
+            sa.select(
+                m.reference_id.label("shipment_id"),
+                m.product_id.label("product_id"),
+                sa.func.sum(m.quantity).label("total"),
+            )
+            .where(m.movement_type == movement_type, m.reference_type == "shipment")
+            .group_by(m.reference_id, m.product_id)
+            .subquery("moved")
+        )
+        join = sa.and_(
+            sa.cast(items.c.shipment_id, sa.String) == moved.c.shipment_id,
+            items.c.product_id == moved.c.product_id,
+        )
+        item_qty = sa.func.coalesce(items.c.total, 0)
+        moved_qty = sa.func.coalesce(moved.c.total, 0)
+        rows = db.session.execute(
+            sa.select(
+                sa.func.coalesce(sa.cast(items.c.shipment_id, sa.String), moved.c.shipment_id),
+                sa.func.coalesce(items.c.product_id, moved.c.product_id),
+                item_qty,
+                moved_qty,
+            )
+            .select_from(items.join(moved, join, full=True))
+            .where(item_qty != moved_qty)
+        ).all()
+        for shipment_id, product_id, item_total, moved_total in rows:
+            differences.append(
+                {
+                    "kind": "shipment_movements",
+                    "movement_type": movement_type,
+                    "shipment_id": str(shipment_id),
+                    "product_id": str(product_id),
+                    "items_quantity": fmt(Decimal(item_total)),
+                    "movements_quantity": fmt(Decimal(moved_total)),
+                }
+            )
     return differences
 
 
@@ -953,11 +1081,66 @@ def list_balances(ctx: AuthContext, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def inventory_summary(ctx: AuthContext, args: dict[str, Any]) -> dict[str, Any]:
+    """Stock per customer / product / warehouse. ``outbound_in_transit_quantity`` is what left the
+    warehouse in a dispatch and is not delivered / returned yet (from the shipment items): it is
+    reported next to the physical stock and never added to it."""
+    from app.modules.shipments.models import Shipment, ShipmentItem
+
     b = InventoryBalance
 
     def total(condition: Any, value: Any = b.quantity) -> Any:
         return sa.func.coalesce(sa.func.sum(sa.case((condition, value), else_=0)), 0)
 
+    stock_stmt = sa.select(
+        b.customer_id.label("customer_id"),
+        b.product_id.label("product_id"),
+        b.warehouse_id.label("warehouse_id"),
+        total(b.stock_status.in_(PHYSICAL_STATUSES)).label("physical_quantity"),
+        total(b.stock_status == "AVAILABLE", b.quantity - b.reserved_quantity).label(
+            "available_quantity"
+        ),
+        sa.func.coalesce(sa.func.sum(b.reserved_quantity), 0).label("reserved_quantity"),
+        total(b.stock_status == "BLOCKED").label("blocked_quantity"),
+        total(b.stock_status == "INSPECTION").label("inspection_quantity"),
+        total(b.stock_status == "IN_TRANSIT").label("in_transit_quantity"),
+    )
+    stock_stmt = _visible(ctx, stock_stmt, b.customer_id, args)
+    transit_stmt = (
+        sa.select(
+            ShipmentItem.customer_id.label("customer_id"),
+            ShipmentItem.product_id.label("product_id"),
+            Shipment.warehouse_id.label("warehouse_id"),
+            sa.func.sum(ShipmentItem.quantity).label("outbound_in_transit_quantity"),
+        )
+        .join(Shipment, Shipment.id == ShipmentItem.shipment_id)
+        .where(Shipment.status.in_(OUTBOUND_TRANSIT_STATUSES))
+    )
+    transit_stmt = _visible(ctx, transit_stmt, ShipmentItem.customer_id, args)
+    if args.get("warehouse_id") is not None:
+        stock_stmt = stock_stmt.where(b.warehouse_id == args["warehouse_id"])
+        transit_stmt = transit_stmt.where(Shipment.warehouse_id == args["warehouse_id"])
+    if args.get("product_id") is not None:
+        stock_stmt = stock_stmt.where(b.product_id == args["product_id"])
+        transit_stmt = transit_stmt.where(ShipmentItem.product_id == args["product_id"])
+    stock = (
+        stock_stmt.group_by(b.customer_id, b.product_id, b.warehouse_id)
+        .having(sa.func.sum(b.quantity) > 0)
+        .subquery("stock")
+    )
+    transit = transit_stmt.group_by(
+        ShipmentItem.customer_id, ShipmentItem.product_id, Shipment.warehouse_id
+    ).subquery("transit")
+    keys = ("customer_id", "product_id", "warehouse_id")
+    joined = stock.join(
+        transit, sa.and_(*(stock.c[key] == transit.c[key] for key in keys)), full=True
+    )
+
+    def column(name: str) -> Any:
+        return sa.func.coalesce(stock.c[name], 0)
+
+    customer_id, product_id, warehouse_id = (
+        sa.func.coalesce(stock.c[key], transit.c[key]) for key in keys
+    )
     stmt = (
         sa.select(
             Customer.id.label("customer_id"),
@@ -968,25 +1151,21 @@ def inventory_summary(ctx: AuthContext, args: dict[str, Any]) -> dict[str, Any]:
             Product.unit_of_measure.label("unit_of_measure"),
             Warehouse.id.label("warehouse_id"),
             Warehouse.code.label("warehouse_code"),
-            total(b.stock_status.in_(PHYSICAL_STATUSES)).label("physical_quantity"),
-            total(b.stock_status == "AVAILABLE", b.quantity - b.reserved_quantity).label(
-                "available_quantity"
+            column("physical_quantity").label("physical_quantity"),
+            column("available_quantity").label("available_quantity"),
+            column("reserved_quantity").label("reserved_quantity"),
+            column("blocked_quantity").label("blocked_quantity"),
+            column("inspection_quantity").label("inspection_quantity"),
+            column("in_transit_quantity").label("in_transit_quantity"),
+            sa.func.coalesce(transit.c.outbound_in_transit_quantity, 0).label(
+                "outbound_in_transit_quantity"
             ),
-            sa.func.coalesce(sa.func.sum(b.reserved_quantity), 0).label("reserved_quantity"),
-            total(b.stock_status == "BLOCKED").label("blocked_quantity"),
-            total(b.stock_status == "INSPECTION").label("inspection_quantity"),
-            total(b.stock_status == "IN_TRANSIT").label("in_transit_quantity"),
         )
-        .select_from(b)
-        .join(Customer, Customer.id == b.customer_id)
-        .join(Product, Product.id == b.product_id)
-        .join(Warehouse, Warehouse.id == b.warehouse_id)
+        .select_from(joined)
+        .join(Customer, Customer.id == customer_id)
+        .join(Product, Product.id == product_id)
+        .join(Warehouse, Warehouse.id == warehouse_id)
     )
-    stmt = _visible(ctx, stmt, b.customer_id, args)
-    if args.get("warehouse_id") is not None:
-        stmt = stmt.where(b.warehouse_id == args["warehouse_id"])
-    if args.get("product_id") is not None:
-        stmt = stmt.where(b.product_id == args["product_id"])
     if args.get("q"):
         pattern = like_pattern(args["q"])
         stmt = stmt.where(
@@ -995,7 +1174,6 @@ def inventory_summary(ctx: AuthContext, args: dict[str, Any]) -> dict[str, Any]:
                 Product.name.ilike(pattern, escape="\\"),
             )
         )
-    stmt = stmt.group_by(Customer.id, Product.id, Warehouse.id).having(sa.func.sum(b.quantity) > 0)
     total_rows = int(
         db.session.scalar(sa.select(sa.func.count()).select_from(stmt.subquery())) or 0
     )
@@ -1188,7 +1366,7 @@ def reverse_movement(
     if original.movement_type in NOT_REVERSIBLE_TYPES:
         raise ConflictError(
             "Este tipo de movimiento no se revierte (recepciones y transferencias se corrigen con "
-            "ajustes; una reversión no se revierte).",
+            "ajustes; los de envíos con la devolución del envío; una reversión no se revierte).",
             code="movement_not_reversible",
         )
     # Serializes concurrent reversals of the same movement (the row itself is never updated).
@@ -1537,6 +1715,34 @@ def cancel_transfer(
 
 
 # =========================================================================== reservations
+def _decorate_reservations(
+    reservations: list[InventoryReservation],
+) -> list[InventoryReservation]:
+    """``order_id`` / ``order_number`` of the reservations that belong to an order line."""
+    from app.modules.orders.models import Order, OrderLine
+
+    line_ids: dict[uuid.UUID, list[InventoryReservation]] = defaultdict(list)
+    for reservation in reservations:
+        reservation.order_id = None
+        reservation.order_number = None
+        if reservation.reference_type == ORDER_LINE_REFERENCE:
+            try:
+                line_ids[uuid.UUID(reservation.reference_id)].append(reservation)
+            except ValueError:
+                continue
+    if line_ids:
+        rows = db.session.execute(
+            sa.select(OrderLine.id, Order.id, Order.number)
+            .join(Order, Order.id == OrderLine.order_id)
+            .where(OrderLine.id.in_(list(line_ids)))
+        ).all()
+        for line_id, order_id, number in rows:
+            for reservation in line_ids[line_id]:
+                reservation.order_id = order_id
+                reservation.order_number = number
+    return reservations
+
+
 def list_reservations(ctx: AuthContext, args: dict[str, Any]) -> dict[str, Any]:
     r = InventoryReservation
     stmt = _visible(ctx, sa.select(r), r.customer_id, args)
@@ -1544,14 +1750,16 @@ def list_reservations(ctx: AuthContext, args: dict[str, Any]) -> dict[str, Any]:
         if args.get(name) is not None:
             stmt = stmt.where(getattr(r, name) == args[name])
     stmt = stmt.order_by(r.created_at.desc(), sa.func.length(r.number).desc(), r.number.desc())
-    return paginate(stmt, args["page"], args["page_size"])
+    page = paginate(stmt, args["page"], args["page_size"])
+    _decorate_reservations(page["items"])
+    return page
 
 
 def get_reservation(ctx: AuthContext, reservation_id: uuid.UUID) -> InventoryReservation:
     reservation = db.session.get(InventoryReservation, reservation_id)
     if reservation is None or not ctx.can_access(READ, reservation.customer_id):
         raise NotFoundError(RESERVATION_NOT_FOUND)
-    return reservation
+    return _decorate_reservations([reservation])[0]
 
 
 def _today() -> date:
@@ -2088,6 +2296,150 @@ def settle_pick(
     db.session.flush()
     db.session.expire(reservation, ["allocations"])
     return movements
+
+
+# =========================================================================== shipments (Etapa 6)
+@dataclass
+class ShipmentOutItem:
+    """Goods of an order line leaving the warehouse in a shipment (``lot_id`` / ``serial_id`` as
+    packed). ``reservation`` is the ACTIVE reservation of the order line (locked by the caller)."""
+
+    reservation: InventoryReservation
+    warehouse_id: uuid.UUID
+    lot_id: uuid.UUID | None
+    serial_id: uuid.UUID | None
+    quantity: Decimal
+    reference_id: str
+    reference_number: str
+
+
+def dispatch_allocations(
+    reservation_id: uuid.UUID, warehouse_id: uuid.UUID
+) -> list[InventoryReservationAllocation]:
+    """Allocations of a reservation sitting in the DISPATCH staging locations of ``warehouse_id``
+    (the picked goods that wait to be shipped), oldest first."""
+    a = InventoryReservationAllocation
+    return list(
+        db.session.scalars(
+            sa.select(a)
+            .join(Location, Location.id == a.location_id)
+            .where(
+                a.reservation_id == reservation_id,
+                Location.warehouse_id == warehouse_id,
+                Location.special_purpose.in_(ORDER_EXCLUDED_PURPOSES),
+            )
+            .order_by(a.created_at, a.id)
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+def stock_not_at_dispatch(details: dict[str, Any] | None = None) -> ConflictError:
+    return ConflictError(
+        "La mercadería no está reservada para el pedido en la ubicación de despacho.",
+        code="stock_not_at_dispatch",
+        details=details or {},
+    )
+
+
+def ship_out(
+    user_id: uuid.UUID, items: list[ShipmentOutItem]
+) -> tuple[list[InventoryMovement], set[uuid.UUID]]:
+    """Consume order reservations for shipped goods: one SHIPMENT_OUT movement per allocation,
+    AVAILABLE stock leaves the dispatch location (``quantity`` and ``reserved_quantity``), the
+    allocations and the reservations shrink and a reservation that reaches zero becomes CONSUMED.
+
+    The caller owns the transaction and has locked the order, its lines and the reservations (so
+    allocations are stable). Origin locations are share-locked and must not be outbound-blocked
+    (409 ``location_outbound_blocked``); balances are locked by ``post_moves`` (ordered by id).
+    Returns ``(movements, ids of the reservations consumed)``."""
+    remaining: dict[uuid.UUID, Decimal] = {}
+    allocations: dict[uuid.UUID, list[InventoryReservationAllocation]] = {}
+    plan: list[tuple[ShipmentOutItem, InventoryReservationAllocation, Decimal]] = []
+    for item in items:
+        if item.reservation.status != "ACTIVE":
+            raise stock_not_at_dispatch({"reservation_id": str(item.reservation.id)})
+        candidates = allocations.get(item.reservation.id)
+        if candidates is None:
+            candidates = dispatch_allocations(item.reservation.id, item.warehouse_id)
+            allocations[item.reservation.id] = candidates
+            for allocation in candidates:
+                remaining[allocation.id] = allocation.quantity
+        need = item.quantity
+        for allocation in candidates:
+            if need <= 0:
+                break
+            if allocation.lot_id != item.lot_id or allocation.serial_id != item.serial_id:
+                continue
+            take = min(remaining[allocation.id], need)
+            if take <= 0:
+                continue
+            remaining[allocation.id] -= take
+            need -= take
+            plan.append((item, allocation, take))
+        if need > 0:
+            raise stock_not_at_dispatch(
+                {
+                    "reservation_id": str(item.reservation.id),
+                    "lot_id": str(item.lot_id) if item.lot_id else None,
+                    "serial_id": str(item.serial_id) if item.serial_id else None,
+                    "missing": fmt(need),
+                }
+            )
+
+    warehouses.check_outbound((allocation.location_id, None) for _, allocation, _ in plan)
+    moves = []
+    for item, allocation, take in plan:
+        balance = db.session.get(InventoryBalance, allocation.balance_id)
+        moves.append(
+            StockMove(
+                movement_type="SHIPMENT_OUT",
+                customer_id=item.reservation.customer_id,
+                product_id=item.reservation.product_id,
+                lot_id=balance.lot_id,
+                serial_id=balance.serial_id,
+                quantity=take,
+                source=key_of_balance(balance),
+                reason="Despacho de envío",
+                reference_type="shipment",
+                reference_id=item.reference_id,
+                reference_number=item.reference_number,
+                consume_reserved=take,
+            )
+        )
+    movements = post_moves(user_id, moves)
+
+    taken_by_allocation: dict[uuid.UUID, Decimal] = defaultdict(lambda: ZERO)
+    taken_by_reservation: dict[uuid.UUID, Decimal] = defaultdict(lambda: ZERO)
+    for item, allocation, take in plan:
+        taken_by_allocation[allocation.id] += take
+        taken_by_reservation[item.reservation.id] += take
+    consumed: set[uuid.UUID] = set()
+    reservations = {item.reservation.id: item.reservation for item in items}
+    for reservation_id, candidates in allocations.items():
+        for allocation in candidates:
+            taken = taken_by_allocation.get(allocation.id)
+            if not taken:
+                continue
+            allocation.quantity = allocation.quantity - taken
+            if allocation.quantity <= 0:
+                db.session.delete(allocation)
+        reservation = reservations[reservation_id]
+        shipped = taken_by_reservation[reservation_id]
+        left = reservation.quantity - shipped
+        reservation.updated_by_id = user_id
+        if left <= 0:
+            # Nothing left to hold: keep the last positive quantity (CHECK) and mark it consumed.
+            reservation.quantity = shipped
+            reservation.status = "CONSUMED"
+            reservation.consumed_at = sa.func.now()
+            consumed.add(reservation_id)
+        else:
+            reservation.quantity = left
+    db.session.flush()
+    for reservation in reservations.values():
+        db.session.expire(reservation, ["allocations"])
+    return movements, consumed
 
 
 @dataclass

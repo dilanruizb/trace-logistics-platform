@@ -60,6 +60,8 @@ class AuthContext:
     owner_customer_id: uuid.UUID | None
     is_internal: bool
     scopes: Mapping[str, Scope] = field(default_factory=dict)
+    # Carrier (Etapa 6) users are external: neither internal nor customer users.
+    carrier_id: uuid.UUID | None = None
 
     # -- queries --------------------------------------------------------------------------- #
     def has(self, permission: str) -> bool:
@@ -81,6 +83,10 @@ class AuthContext:
         if scope is None or customer_id is None:
             return False
         return customer_id in scope
+
+    @property
+    def is_carrier(self) -> bool:
+        return self.carrier_id is not None
 
     @property
     def permission_codes(self) -> list[str]:
@@ -114,10 +120,19 @@ def build_scopes(
     return scopes
 
 
+# Effective permissions of a carrier user, whatever its roles hold (Etapa 6).
+CARRIER_USER_PERMISSIONS: Final = frozenset({"shipments.read", "shipments.track"})
+
+
 def load_permission_scopes(
-    user_id: uuid.UUID, owner_customer_id: uuid.UUID | None
+    user_id: uuid.UUID,
+    owner_customer_id: uuid.UUID | None,
+    carrier_id: uuid.UUID | None = None,
 ) -> dict[str, Scope]:
-    """Read the user's active role assignments and compute per-permission scopes."""
+    """Read the user's active role assignments and compute per-permission scopes.
+
+    Carrier users are clipped to ``CARRIER_USER_PERMISSIONS`` (the services then restrict them to
+    the shipments of their carrier)."""
     from app.modules.users.models import Permission, Role, RolePermission, UserRole
 
     rows = db.session.execute(
@@ -127,6 +142,8 @@ def load_permission_scopes(
         .join(Permission, Permission.id == RolePermission.permission_id)
         .where(UserRole.user_id == user_id, Role.is_active.is_(True))
     ).all()
+    if carrier_id is not None:
+        rows = [(cid, code) for cid, code in rows if code in CARRIER_USER_PERMISSIONS]
     return build_scopes(((cid, [code]) for cid, code in rows), owner_customer_id)
 
 
@@ -135,14 +152,17 @@ def build_auth_context(user: Any, session_id: uuid.UUID | None = None) -> AuthCo
         user_id=user.id,
         session_id=session_id,
         owner_customer_id=user.customer_id,
-        is_internal=user.customer_id is None,
-        scopes=load_permission_scopes(user.id, user.customer_id),
+        is_internal=user.is_internal,
+        scopes=load_permission_scopes(user.id, user.customer_id, user.carrier_id),
+        carrier_id=user.carrier_id,
     )
 
 
 def user_can_authenticate(user: Any) -> bool:
-    """Active user, and (for external users) an active customer."""
+    """Active user, and (for external users) an active customer or carrier."""
     if user is None or not user.is_active:
+        return False
+    if user.carrier_id is not None and (user.carrier is None or not user.carrier.is_active):
         return False
     return not (
         user.customer_id is not None and (user.customer is None or not user.customer.is_active)

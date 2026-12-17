@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 
+from bson.errors import BSONError
 from flask import has_request_context, request
 from pymongo import ASCENDING, DESCENDING
 from pymongo.errors import PyMongoError
@@ -48,6 +50,10 @@ def _sanitize(value: Any) -> Any:
         return [_sanitize(v) for v in value]
     if isinstance(value, uuid.UUID):
         return str(value)
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value.isoformat()
     return value
 
 
@@ -77,7 +83,7 @@ class EventStore:
         try:
             mongo.db[cls.collection_name].insert_one(document)
             return True
-        except (PyMongoError, RuntimeError):
+        except (PyMongoError, BSONError, RuntimeError):
             logger.warning(
                 "Event store write failed",
                 extra={"event_type": event_type},
@@ -116,7 +122,7 @@ class IntegrationLogStore:
         try:
             mongo.db[cls.collection_name].insert_one(document)
             return True
-        except (PyMongoError, RuntimeError):
+        except (PyMongoError, BSONError, RuntimeError):
             logger.warning("Integration log write failed", extra={"source": source}, exc_info=True)
             return False
 

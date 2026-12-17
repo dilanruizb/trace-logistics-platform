@@ -22,10 +22,12 @@ from app.core.security.passwords import hash_password
 from app.core.tenancy import apply_customer_filter, resolve_target_customer, scope_violation
 from app.extensions import db
 from app.modules.auth.services import REVOKE_USER_DISABLED, normalize_email, revoke_user_sessions
+from app.modules.carriers.models import Carrier
 from app.modules.customers.models import Customer
 from app.modules.users.models import Role, User, UserRole
 
 USER_NOT_FOUND = "El usuario no existe."
+CARRIER_ROLE = "CARRIER"
 
 EVENT_USER_CREATED = "user.created"
 EVENT_USER_UPDATED = "user.updated"
@@ -47,6 +49,20 @@ register_constraint_error(
     "validation_error",
     "El cliente no existe.",
     field="customer_id",
+)
+register_constraint_error(
+    "fk_users_carrier_id_carriers",
+    422,
+    "validation_error",
+    "El transportista no existe.",
+    field="carrier_id",
+)
+register_constraint_error(
+    "ck_users_scope_exclusive",
+    422,
+    "validation_error",
+    "Un usuario no puede ser de un cliente y de un transportista a la vez.",
+    field="carrier_id",
 )
 register_constraint_error(
     "uq_user_roles_user_id_role_id_customer_id",
@@ -77,6 +93,7 @@ def _field_error(field: str, message: str) -> ValidationError:
 def _user_query() -> sa.Select:
     return sa.select(User).options(
         selectinload(User.customer),
+        selectinload(User.carrier),
         selectinload(User.role_assignments).selectinload(UserRole.role),
     )
 
@@ -144,7 +161,7 @@ def _active_customer(customer_id: uuid.UUID, field: str = "customer_id") -> Cust
 # Queries
 # --------------------------------------------------------------------------------------------- #
 def list_users(ctx: AuthContext, args: dict[str, Any]) -> dict[str, Any]:
-    stmt = sa.select(User).options(selectinload(User.customer))
+    stmt = sa.select(User).options(selectinload(User.customer), selectinload(User.carrier))
     stmt = apply_customer_filter(stmt, User.customer_id, ctx, "users.read")
     if args.get("customer_id") is not None:
         target = resolve_target_customer(ctx, "users.read", args["customer_id"])
@@ -177,11 +194,24 @@ def get_user(ctx: AuthContext, user_id: uuid.UUID) -> User:
 # Commands
 # --------------------------------------------------------------------------------------------- #
 def create_user(ctx: AuthContext, data: dict[str, Any]) -> User:
+    carrier_id = data.get("carrier_id")
+    if carrier_id is not None and data.get("customer_id") is not None:
+        raise _field_error(
+            "carrier_id", "Un usuario no puede ser de un cliente y de un transportista a la vez."
+        )
     customer_id = resolve_target_customer(ctx, "users.create", data.get("customer_id"))
     if customer_id is None and not (ctx.is_internal and ctx.has_global("users.create")):
-        raise scope_violation("Solo un administrador global puede crear usuarios internos.")
+        raise scope_violation(
+            "Solo un administrador global puede crear usuarios internos o de transportistas."
+        )
     if customer_id is not None:
         _active_customer(customer_id)
+    if carrier_id is not None:
+        carrier = db.session.get(Carrier, carrier_id)
+        if carrier is None:
+            raise _field_error("carrier_id", "El transportista no existe.")
+        if not carrier.is_active:
+            raise ConflictError("El transportista está inactivo.", code="carrier_inactive")
 
     email = normalize_email(data["email"])
     if db.session.scalar(sa.select(User.id).where(User.email == email)) is not None:
@@ -194,6 +224,7 @@ def create_user(ctx: AuthContext, data: dict[str, Any]) -> User:
         first_name=data["first_name"],
         last_name=data["last_name"],
         customer_id=customer_id,
+        carrier_id=carrier_id,
         is_active=True,
         is_verified=False,
     )
@@ -209,7 +240,7 @@ def create_user(ctx: AuthContext, data: dict[str, Any]) -> User:
 
 
 def _user_type(user: User) -> str:
-    return "internal" if user.customer_id is None else "external"
+    return "internal" if user.is_internal else "external"
 
 
 def update_user(ctx: AuthContext, user_id: uuid.UUID, data: dict[str, Any]) -> User:
@@ -289,7 +320,20 @@ def assign_role(ctx: AuthContext, user_id: uuid.UUID, data: dict[str, Any]) -> U
         raise ConflictError("El rol está inactivo.", code="role_inactive")
 
     requested = data.get("customer_id")
-    if target.customer_id is not None:
+    if target.carrier_id is not None:
+        # Carrier users hold only the CARRIER role, always global (no customer scope).
+        if role.name != CARRIER_ROLE:
+            raise ValidationError(
+                "Un usuario de transportista solo puede tener el rol CARRIER.",
+                code="role_not_allowed_for_carrier_user",
+                details={"errors": {"json": {"role_id": ["Solo se admite el rol CARRIER."]}}},
+            )
+        if requested is not None:
+            raise _field_error(
+                "customer_id", "Un usuario de transportista no tiene roles por cliente."
+            )
+        scope = None
+    elif target.customer_id is not None:
         if requested is not None and requested != target.customer_id:
             raise _field_error(
                 "customer_id",

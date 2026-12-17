@@ -32,6 +32,11 @@ class CustomerRefSchema(ma.Schema):
     business_name = ma.fields.String(required=True)
 
 
+class CarrierRefSchema(ma.Schema):
+    id = ma.fields.UUID(required=True)
+    name = ma.fields.String(required=True)
+
+
 class MeRoleSchema(ma.Schema):
     id = ma.fields.Integer(required=True)
     name = ma.fields.String(required=True)
@@ -50,6 +55,7 @@ class MeSchema(ma.Schema):
         required=True, validate=ma.validate.OneOf(["internal", "external"])
     )
     customer = ma.fields.Nested(CustomerRefSchema, allow_none=True, required=True)
+    carrier = ma.fields.Nested(CarrierRefSchema, allow_none=True, required=True)
     roles = ma.fields.List(ma.fields.Nested(MeRoleSchema), required=True)
     permissions = ma.fields.List(ma.fields.String(), required=True)
 

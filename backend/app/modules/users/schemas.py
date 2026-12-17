@@ -30,6 +30,11 @@ class UserCreateSchema(InputSchema):
     first_name = TrimmedString(required=True, validate=_NAME)
     last_name = TrimmedString(required=True, validate=_NAME)
     customer_id = ma.fields.UUID(allow_none=True, load_default=None)
+    carrier_id = ma.fields.UUID(
+        allow_none=True,
+        load_default=None,
+        metadata={"description": "Usuario de un transportista (excluyente con customer_id)."},
+    )
 
 
 class UserUpdateSchema(InputSchema):
@@ -61,13 +66,19 @@ class UserSummarySchema(ma.Schema):
     is_active = ma.fields.Boolean(required=True)
     is_verified = ma.fields.Boolean(required=True)
     user_type = ma.fields.Function(
-        lambda u: "internal" if u.customer_id is None else "external",
+        lambda u: "internal" if u.is_internal else "external",
         required=True,
         metadata={"enum": ["internal", "external"]},
     )
     customer_id = ma.fields.UUID(allow_none=True, required=True)
     customer_name = ma.fields.Function(
         lambda u: u.customer.business_name if u.customer is not None else None,
+        allow_none=True,
+        required=True,
+    )
+    carrier_id = ma.fields.UUID(allow_none=True, required=True)
+    carrier_name = ma.fields.Function(
+        lambda u: u.carrier.name if u.carrier is not None else None,
         allow_none=True,
         required=True,
     )

@@ -52,6 +52,17 @@ def _env_list(name: str, default: str = "") -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+def parse_carrier_secrets(raw: str | None) -> dict[str, str]:
+    """``"ACME=s1,OTHER=s2"`` -> ``{"ACME": "s1", "OTHER": "s2"}`` (bad items skipped)."""
+    secrets: dict[str, str] = {}
+    for item in (raw or "").split(","):
+        code, separator, secret = item.partition("=")
+        code, secret = code.strip().upper(), secret.strip()
+        if separator and code and secret:
+            secrets[code] = secret
+    return secrets
+
+
 class Config:
     """Base configuration shared by every environment.
 
@@ -139,6 +150,10 @@ class Config:
 
         # CORS
         self.CORS_ORIGINS = _env_list("CORS_ORIGINS", "http://localhost:5173")
+
+        # Carrier tracking webhooks (Etapa 6): ``CODE=secret,CODE2=secret2``. Empty = none: the
+        # webhook answers 404 for every carrier. Secrets are never logged nor returned.
+        self.CARRIER_WEBHOOK_SECRETS = parse_carrier_secrets(_env("CARRIER_WEBHOOK_SECRETS"))
 
         # File uploads (receipt evidences). Requests above MAX_CONTENT_LENGTH -> 413.
         self.UPLOAD_DIR = _env("UPLOAD_DIR", self._default_upload_dir())

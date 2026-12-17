@@ -407,6 +407,7 @@ def build_me(user: User, ctx: AuthContext) -> dict[str, Any]:
         .order_by(Role.name, UserRole.id)
     ).all()
     customer = user.customer
+    carrier = user.carrier
     return {
         "id": user.id,
         "email": user.email,
@@ -419,6 +420,7 @@ def build_me(user: User, ctx: AuthContext) -> dict[str, Any]:
         "customer": (
             {"id": customer.id, "business_name": customer.business_name} if customer else None
         ),
+        "carrier": {"id": carrier.id, "name": carrier.name} if carrier else None,
         "roles": [{"id": rid, "name": name, "customer_id": cid} for rid, name, cid in rows],
         "permissions": ctx.permission_codes,
     }

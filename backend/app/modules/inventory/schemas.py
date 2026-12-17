@@ -119,6 +119,12 @@ class SummarySchema(ma.Schema):
     blocked_quantity = quantity_out()
     inspection_quantity = quantity_out()
     in_transit_quantity = quantity_out()
+    outbound_in_transit_quantity = quantity_out(
+        metadata={
+            "description": "Despachado desde el depósito y aún no entregado ni devuelto "
+            "(no forma parte de la existencia física)."
+        }
+    )
 
 
 SummaryPageSchema = page_schema(SummarySchema, "InventorySummaryPage")
@@ -353,6 +359,12 @@ class ReservationSchema(AuditFieldsSchema):
     status = ma.fields.String(required=True)
     reference_type = ma.fields.String(required=True)
     reference_id = ma.fields.String(required=True)
+    order_id = ma.fields.Function(
+        lambda r: getattr(r, "order_id", None), allow_none=True, required=True
+    )
+    order_number = ma.fields.Function(
+        lambda r: getattr(r, "order_number", None), allow_none=True, required=True
+    )
     notes = ma.fields.String(allow_none=True, required=True)
     allocations = ma.fields.List(ma.fields.Nested(AllocationSchema), required=True)
     released_at = ma.fields.DateTime(allow_none=True, required=True)

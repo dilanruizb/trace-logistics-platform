@@ -74,6 +74,7 @@ from app.modules.orders.schemas import pending
 from app.modules.picking.models import PickingDifference, PickingOrder
 from app.modules.products.models import Product
 from app.modules.receipts import services as receipts
+from app.modules.shipments.models import Shipment
 from app.modules.warehouses import services as warehouses
 from app.modules.warehouses.models import Location, Warehouse
 
@@ -963,11 +964,16 @@ def line_reservation(line: OrderLine) -> InventoryReservation | None:
     return db.session.get(InventoryReservation, line.reservation_id)
 
 
+def line_outstanding_picked(line: OrderLine) -> Decimal:
+    """Picked and not yet shipped: still reserved at the dispatch staging area."""
+    return max(line.picked_quantity - line.shipped_quantity, ZERO)
+
+
 def line_reserved_open(line: OrderLine) -> Decimal:
     reservation = line_reservation(line)
     if reservation is None or reservation.status != "ACTIVE":
         return ZERO
-    return max(reservation.quantity - line.picked_quantity, ZERO)
+    return max(reservation.quantity - line_outstanding_picked(line), ZERO)
 
 
 def line_unreserved(line: OrderLine) -> Decimal:
@@ -990,6 +996,11 @@ def has_open_picking(order_id: uuid.UUID) -> bool:
 def compute_order_status(order: Order, lines: list[OrderLine]) -> str:
     if order.status == "CANCELLED":
         return "CANCELLED"
+    # Etapa 6: once something left the warehouse the order is PARTIALLY_SHIPPED until everything
+    # that was approved is shipped or closed as short (returns do not undo the shipment).
+    if any(line.shipped_quantity > 0 for line in lines):
+        done = all(pending(line) <= 0 and line_outstanding_picked(line) <= 0 for line in lines)
+        return "SHIPPED" if done else "PARTIALLY_SHIPPED"
     if has_open_picking(order.id):
         return "IN_PICKING"
     picked_total = sum((line.picked_quantity for line in lines), ZERO)
@@ -1168,11 +1179,20 @@ def readiness(order: Order) -> dict[str, Any]:
         "El pedido no está cancelado.",
         "El pedido está cancelado.",
     )
+    outstanding = sum((line_outstanding_picked(line) for line in lines), ZERO)
+    # PICKED, or PARTIALLY_SHIPPED with prepared goods still waiting to be shipped (Etapa 6).
+    picked_ok = order.status == "PICKED" or (
+        order.status == "PARTIALLY_SHIPPED" and outstanding > 0
+    )
     check(
         "picked",
-        order.status == "PICKED",
-        "Todo lo aprobado está preparado o cerrado como faltante.",
-        "El pedido todavía no está preparado por completo.",
+        picked_ok,
+        "Todo lo aprobado está preparado o cerrado como faltante."
+        if order.status == "PICKED"
+        else "Hay mercadería preparada pendiente de envío.",
+        "No hay mercadería preparada pendiente de envío."
+        if order.status in ("PARTIALLY_SHIPPED", "SHIPPED")
+        else "El pedido todavía no está preparado por completo.",
     )
     check(
         "no_open_picking",
@@ -1205,7 +1225,8 @@ def readiness(order: Order) -> dict[str, Any]:
 def _picked_not_reserved_at_dispatch(order: Order, lines: list[OrderLine]) -> list[uuid.UUID]:
     problems = []
     for line in lines:
-        if line.picked_quantity <= 0:
+        outstanding = line_outstanding_picked(line)
+        if outstanding <= 0:
             continue
         reservation = line_reservation(line)
         if reservation is None or reservation.status != "ACTIVE":
@@ -1220,14 +1241,16 @@ def _picked_not_reserved_at_dispatch(order: Order, lines: list[OrderLine]) -> li
                 Location.warehouse_id == order.warehouse_id,
             )
         )
-        if Decimal(at_dispatch) != line.picked_quantity:
+        if Decimal(at_dispatch) != outstanding:
             problems.append(line.id)
     return problems
 
 
 def decorate_orders(ctx: AuthContext, orders: list[Order]) -> list[Order]:
     for order in orders:
-        order.ready_for_dispatch = order.status == "PICKED" and readiness(order)["ready"]
+        order.ready_for_dispatch = (
+            order.status in ("PICKED", "PARTIALLY_SHIPPED") and readiness(order)["ready"]
+        )
         # Customer users do not see picking orders.
         order.picking_refs = list(order.picking_orders) if ctx.is_internal else []
     return orders
@@ -1456,10 +1479,31 @@ def close_short(ctx: AuthContext, order_id: uuid.UUID, data: dict[str, Any]) -> 
     return get_order(ctx, order_id)
 
 
+def _ensure_no_shipments(order: Order) -> None:
+    """Etapa 6: an order with dispatched shipments cannot be cancelled; with PENDING / READY ones
+    they must be cancelled first (their goods stay reserved for the order)."""
+    statuses = set(
+        db.session.scalars(
+            sa.select(Shipment.status).where(Shipment.order_id == order.id).distinct()
+        )
+    )
+    if statuses - {"PENDING", "READY", "CANCELLED"}:
+        raise ConflictError(
+            "El pedido tiene envíos despachados: no se puede cancelar.",
+            code="order_has_shipments",
+        )
+    if statuses & {"PENDING", "READY"}:
+        raise ConflictError(
+            "El pedido tiene envíos pendientes o preparados: cancélelos primero.",
+            code="order_has_open_shipments",
+        )
+
+
 def cancel_order(ctx: AuthContext, order_id: uuid.UUID, data: dict[str, Any]) -> Order:
     order = lock_order_for(ctx, order_id, MANAGE)
     if order.status == "CANCELLED":
         raise ConflictError("El pedido ya está cancelado.", code="order_cancelled")
+    _ensure_no_shipments(order)
     if has_open_picking(order.id):
         raise ConflictError(
             "El pedido tiene órdenes de preparación abiertas: cancélelas o complételas primero.",

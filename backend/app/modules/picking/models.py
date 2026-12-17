@@ -112,6 +112,8 @@ class PickingOrder(UUIDPrimaryKeyMixin, TimestampMixin, AuditUserMixin, db.Model
         sa.UniqueConstraint(
             "id", "customer_id", "order_id", name="uq_picking_orders_id_customer_order"
         ),
+        # Target of the ownership FK of incidents (Etapa 8).
+        sa.UniqueConstraint("id", "customer_id", name="uq_picking_orders_id_customer_id"),
         sa.Index("ix_picking_orders_customer_status", "customer_id", "status"),
         sa.Index("ix_picking_orders_warehouse_status", "warehouse_id", "status"),
         sa.Index("ix_picking_orders_assigned_status", "assigned_to_id", "status"),

@@ -20,6 +20,14 @@ from app.modules.deliveries.models import (
     DeliveryEvidence,
     DeliveryReschedule,
 )
+from app.modules.incidents.models import (
+    Incident,
+    IncidentComment,
+    IncidentEvent,
+    IncidentEvidence,
+    IncidentResolution,
+    IncidentType,
+)
 from app.modules.inventory.models import (
     InventoryBalance,
     InventoryMovement,
@@ -75,6 +83,12 @@ __all__ = [
     "DeliveryReschedule",
     "Dispatch",
     "DispatchDocument",
+    "Incident",
+    "IncidentComment",
+    "IncidentEvent",
+    "IncidentEvidence",
+    "IncidentResolution",
+    "IncidentType",
     "InventoryBalance",
     "InventoryMovement",
     "InventoryReservation",

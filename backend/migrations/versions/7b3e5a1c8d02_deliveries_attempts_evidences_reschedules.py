@@ -206,7 +206,7 @@ DECLARE
 BEGIN
     IF NEW.delivered_quantity < OLD.delivered_quantity
        OR NEW.returned_quantity < OLD.returned_quantity THEN
-        {_raise("trg_shipment_items_delivery", "delivered and returned quantities never decrease")};
+        {_raise("trg_shipment_items_delivery_monotonic", "delivered and returned quantities never decrease")};
     END IF;
     IF NEW.delivered_quantity <> OLD.delivered_quantity
        OR NEW.returned_quantity <> OLD.returned_quantity THEN
@@ -225,7 +225,7 @@ CREATE FUNCTION order_lines_delivery_check() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.delivered_quantity < OLD.delivered_quantity THEN
-        {_raise("trg_order_lines_delivery", "the delivered quantity of an order line never decreases")};
+        {_raise("trg_order_lines_delivered_monotonic", "the delivered quantity of an order line never decreases")};
     END IF;
     RETURN NEW;
 END;

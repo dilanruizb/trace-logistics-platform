@@ -474,6 +474,8 @@ class ReceiptDiscrepancy(UUIDPrimaryKeyMixin, CreatedAtMixin, db.Model):
             name="fk_receipt_discrepancies_location_warehouse",
             ondelete="RESTRICT",
         ),
+        # Target of the ownership FK of incidents (Etapa 8).
+        sa.UniqueConstraint("id", "customer_id", name="uq_receipt_discrepancies_id_customer_id"),
         _product_owner_fk("receipt_discrepancies"),
         _lot_product_fk("receipt_discrepancies"),
         _serial_product_fk("receipt_discrepancies"),

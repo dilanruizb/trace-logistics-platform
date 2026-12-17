@@ -145,11 +145,14 @@ function SummaryView({
                 <TableHead className="hidden px-4 text-right md:table-cell">Bloqueada</TableHead>
                 <TableHead className="hidden px-4 text-right lg:table-cell">Inspección</TableHead>
                 <TableHead className="hidden px-4 text-right lg:table-cell">Tránsito</TableHead>
+                <TableHead className="hidden px-4 text-right xl:table-cell">
+                  Despachado sin entregar
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isPending ? (
-                <TableSkeletonRows columns={showCustomer ? 9 : 8} />
+                <TableSkeletonRows columns={showCustomer ? 10 : 9} />
               ) : (
                 items.map((row) => (
                   <TableRow key={`${row.customer_id}-${row.product_id}-${row.warehouse_id}`}>
@@ -202,6 +205,9 @@ function SummaryView({
                     </TableCell>
                     <TableCell className="hidden px-4 py-3 text-right tabular-nums lg:table-cell">
                       {formatQuantity(row.in_transit_quantity)}
+                    </TableCell>
+                    <TableCell className="hidden px-4 py-3 text-right tabular-nums xl:table-cell">
+                      {formatQuantity(row.outbound_in_transit_quantity)}
                     </TableCell>
                   </TableRow>
                 ))

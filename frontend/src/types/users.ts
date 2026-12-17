@@ -14,6 +14,9 @@ export interface UserSummary {
   customer_id: string | null
   /** Razón social del cliente del usuario externo (`null` para internos). */
   customer_name: string | null
+  /** Transportista del usuario (solo usuarios transportistas). */
+  carrier_id?: string | null
+  carrier_name?: string | null
   last_login_at: string | null
   created_at: string
 }

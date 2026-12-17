@@ -65,6 +65,8 @@ export interface InventorySummary {
   blocked_quantity: string
   inspection_quantity: string
   in_transit_quantity: string
+  /** Despachado desde el depósito y aún no entregado ni devuelto (no suma a la física). */
+  outbound_in_transit_quantity: string
 }
 
 /** Filtros de `GET /inventory/summary`. */

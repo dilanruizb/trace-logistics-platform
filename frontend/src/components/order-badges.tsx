@@ -64,6 +64,8 @@ const ORDER_TONES: Record<OrderStatus, BadgeTone> = {
   IN_PICKING: "info",
   PARTIALLY_PICKED: "warning",
   PICKED: "success",
+  PARTIALLY_SHIPPED: "info",
+  SHIPPED: "success",
   CANCELLED: "neutral",
 }
 

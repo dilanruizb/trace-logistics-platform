@@ -68,8 +68,8 @@ describe("Pedidos", () => {
 
     const row = within(screen.getByTestId("order-line-ol-1"))
     const cells = row.getAllByRole("cell").map((cell) => cell.textContent)
-    // Pedido, aprobado, reservado, preparado, faltante, pendiente.
-    expect(cells.slice(1, 7)).toEqual(["12", "10", "6", "0", "0", "10"])
+    // Pedido, aprobado, reservado, preparado, enviado, devuelto, faltante, pendiente.
+    expect(cells.slice(1, 9)).toEqual(["12", "10", "6", "0", "0", "0", "0", "10"])
     expect(row.getByText("Sin stock reservado: 4")).toBeInTheDocument()
     expect(row.getByRole("link", { name: "Ver reserva" })).toHaveAttribute(
       "href",

@@ -48,6 +48,8 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   IN_PICKING: "En preparación",
   PARTIALLY_PICKED: "Preparado parcial",
   PICKED: "Preparado",
+  PARTIALLY_SHIPPED: "Despachado parcial",
+  SHIPPED: "Despachado",
   CANCELLED: "Cancelado",
 }
 

@@ -26,7 +26,7 @@ const lineSchema = z.object({
   notes: optionalText(500),
 })
 
-const destinationSchema = z.object({
+export const destinationSchema = z.object({
   recipient_name: optionalText(200),
   address: optionalText(300),
   city: optionalText(100),
@@ -43,7 +43,7 @@ const destinationSchema = z.object({
 })
 
 /** Se cargó algún dato del destino (el país por defecto no cuenta). */
-function destinationHasData(destination: Record<string, string | null>): boolean {
+export function destinationHasData(destination: Record<string, string | null>): boolean {
   return Object.entries(destination).some(
     ([key, value]) => key !== "country_code" && value !== null
   )

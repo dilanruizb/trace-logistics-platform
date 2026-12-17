@@ -38,6 +38,9 @@ export interface Reservation extends AuditFields {
   status: ReservationStatus
   reference_type: string
   reference_id: string
+  /** Solo si `reference_type` es `order_line`. */
+  order_id?: string | null
+  order_number?: string | null
   notes: string | null
   allocations: ReservationAllocation[]
   released_at: string | null

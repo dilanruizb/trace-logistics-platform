@@ -8,10 +8,15 @@ import { RequireInternal, RequirePermission } from "@/features/auth/can"
 import { LoginPage } from "@/features/auth/login-page"
 import type { PermissionRequirement } from "@/features/auth/permissions"
 import { ProtectedRoute } from "@/features/auth/protected-route"
+import { CarrierDetailPage } from "@/features/carriers/carrier-detail-page"
+import { CarriersPage } from "@/features/carriers/carriers-page"
 import { CategoriesPage } from "@/features/categories/categories-page"
 import { CustomerDetailPage } from "@/features/customers/customer-detail-page"
 import { CustomersPage } from "@/features/customers/customers-page"
 import { DiscrepanciesPage } from "@/features/discrepancies/discrepancies-page"
+import { DispatchDetailPage } from "@/features/dispatches/dispatch-detail-page"
+import { DispatchManifestPage } from "@/features/dispatches/dispatch-manifest-page"
+import { DispatchesPage } from "@/features/dispatches/dispatches-page"
 import { LookupPage } from "@/features/identifiers/lookup-page"
 import { InventoryPage } from "@/features/inventory/inventory-page"
 import { LocationsPage } from "@/features/locations/locations-page"
@@ -37,6 +42,9 @@ import { RequestsPage } from "@/features/requests/requests-page"
 import { ReservationDetailPage } from "@/features/reservations/reservation-detail-page"
 import { ReservationsPage } from "@/features/reservations/reservations-page"
 import { SerialsPage } from "@/features/serials/serials-page"
+import { ShipmentDetailPage } from "@/features/shipments/shipment-detail-page"
+import { ShipmentsPage } from "@/features/shipments/shipments-page"
+import { TrackingLookupPage } from "@/features/shipments/tracking-lookup-page"
 import { TransferDetailPage } from "@/features/transfers/transfer-detail-page"
 import { TransferFormPage } from "@/features/transfers/transfer-form-page"
 import { TransfersPage } from "@/features/transfers/transfers-page"
@@ -193,6 +201,15 @@ export const routes: RouteObject[] = [
       guarded("preparacion", "picking.read", <PickingOrdersPage />, true),
       guarded("preparacion/:pickingId", "picking.read", <PickingDetailPage />, true),
       guarded("diferencias-picking", "picking.read", <PickingDifferencesPage />, true),
+      guarded("envios", "shipments.read", <ShipmentsPage />),
+      guarded("envios/:shipmentId", "shipments.read", <ShipmentDetailPage />),
+      guarded("seguimiento", "shipments.read", <TrackingLookupPage />),
+      guarded("seguimiento/:code", "shipments.read", <TrackingLookupPage />),
+      guarded("despachos", "shipments.read", <DispatchesPage />, true),
+      guarded("despachos/:dispatchId", "shipments.read", <DispatchDetailPage />, true),
+      guarded("despachos/:dispatchId/manifiesto", "shipments.read", <DispatchManifestPage />, true),
+      guarded("transportistas", "carriers.read", <CarriersPage />, true),
+      guarded("transportistas/:carrierId", "carriers.read", <CarrierDetailPage />, true),
       { path: "403", element: <ForbiddenPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

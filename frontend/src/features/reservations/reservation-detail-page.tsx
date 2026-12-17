@@ -182,6 +182,22 @@ export function ReservationDetailPage() {
                   ),
                 },
                 {
+                  label: "Pedido",
+                  value:
+                    reservation.order_id && reservation.order_number ? (
+                      hasPermission("orders.read") ? (
+                        <Link
+                          to={`/pedidos/${reservation.order_id}`}
+                          className="font-mono hover:underline"
+                        >
+                          {reservation.order_number}
+                        </Link>
+                      ) : (
+                        <span className="font-mono">{reservation.order_number}</span>
+                      )
+                    ) : null,
+                },
+                {
                   label: "Liberada",
                   value: reservation.released_at ? formatDateTime(reservation.released_at) : null,
                 },

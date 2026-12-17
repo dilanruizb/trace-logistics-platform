@@ -45,6 +45,9 @@ export const PERMISSION_CODES = [
   "picking.execute",
   "shipments.read",
   "shipments.manage",
+  "shipments.track",
+  "carriers.read",
+  "carriers.manage",
   "reports.read",
   "audit.read",
 ] as const
@@ -57,6 +60,11 @@ export type UserType = "internal" | "external"
 export interface CustomerRef {
   id: string
   business_name: string
+}
+
+export interface CarrierRef {
+  id: string
+  name: string
 }
 
 /** Rol asignado al usuario autenticado. `customer_id` null = alcance global. */
@@ -77,6 +85,11 @@ export interface Me {
   is_verified: boolean
   user_type: UserType
   customer: CustomerRef | null
+  /**
+   * Transportista del usuario (solo usuarios transportistas). El contrato de la Etapa 6 no
+   * define este campo en `/auth/me`: si falta, se reconoce al usuario por el rol `CARRIER`.
+   */
+  carrier?: CarrierRef | null
   roles: MeRole[]
   /** Códigos de permiso con al menos un alcance, ordenados. */
   permissions: string[]

@@ -44,12 +44,12 @@ export function AppLayout() {
   }
 
   return (
-    <div className="flex min-h-svh bg-muted/40">
+    <div className="flex min-h-svh bg-muted/40 print:bg-white">
       {/* Barra lateral (escritorio) */}
       <aside
         data-collapsed={collapsed}
         className={cn(
-          "sticky top-0 hidden h-svh shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-in-out md:flex",
+          "sticky top-0 hidden h-svh shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-in-out md:flex print:hidden",
           collapsed ? "w-16" : "w-64"
         )}
       >
@@ -87,7 +87,7 @@ export function AppLayout() {
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:px-6">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:px-6 print:hidden">
           <Button
             variant="ghost"
             size="icon"

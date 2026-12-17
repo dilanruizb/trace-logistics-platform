@@ -1,4 +1,4 @@
-import { ArrowLeft, Ban, CircleSlash, Info, PackageOpen, RefreshCcw } from "lucide-react"
+import { ArrowLeft, Ban, CircleSlash, Info, PackageOpen, RefreshCcw, Truck } from "lucide-react"
 import { useState } from "react"
 import { Link, useParams } from "react-router"
 
@@ -7,6 +7,7 @@ import { ConfirmDialog, type ConfirmRequest } from "@/components/confirm-dialog"
 import { EmptyState, QueryError } from "@/components/data-states"
 import { DetailList } from "@/components/detail-list"
 import { OrderStatusBadge, PickingStatusBadge, PriorityBadge } from "@/components/order-badges"
+import { ShipmentStatusBadge } from "@/components/shipment-badges"
 import { ReasonDialog, type ReasonRequest } from "@/components/reason-dialog"
 import { ToneBadge } from "@/components/status-badge"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -33,6 +34,7 @@ import {
   openPickings,
   unreservedQuantity,
 } from "@/features/orders/order-quantities"
+import { ShipmentFormDialog } from "@/features/shipments/shipment-form-dialog"
 import { useAllocateOrder, useCancelOrder, useOrder } from "@/features/orders/use-orders"
 import { destinationAddress, destinationContact } from "@/features/requests/request-format"
 import { formatPlainDate, TRACKING_LABELS } from "@/lib/catalog-labels"
@@ -40,6 +42,7 @@ import { ORDER_TYPE_LABELS } from "@/lib/order-labels"
 import { formatQuantity, isPositive } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import type { PickingStatus } from "@/types/picking"
+import type { ShipmentStatus } from "@/types/shipments"
 
 function Qty({ value, strong = false }: { value: string; strong?: boolean }) {
   return (
@@ -71,6 +74,7 @@ export function OrderDetailPage() {
   const [reason, setReason] = useState<ReasonRequest | null>(null)
   const [closingShort, setClosingShort] = useState(false)
   const [creatingPicking, setCreatingPicking] = useState(false)
+  const [creatingShipment, setCreatingShipment] = useState(false)
   const [notice, setNotice] = useState<AllocationNotice | null>(null)
 
   const back = (
@@ -119,6 +123,13 @@ export function OrderDetailPage() {
     !cancelled &&
     hasReservedToPick(order)
   const canSeeReservations = hasPermission("inventory.read")
+  const canSeeShipments = hasPermission("shipments.read")
+  const canCreateShipment =
+    internal &&
+    hasPermission("shipments.manage") &&
+    !cancelled &&
+    order.status !== "SHIPPED" &&
+    (order.ready_for_dispatch || order.status === "PARTIALLY_SHIPPED")
   const unreserved = hasUnreserved(order)
   const open = openPickings(order)
 
@@ -143,6 +154,12 @@ export function OrderDetailPage() {
             <Button onClick={() => setCreatingPicking(true)}>
               <PackageOpen aria-hidden="true" />
               Crear orden de preparación
+            </Button>
+          )}
+          {canCreateShipment && (
+            <Button onClick={() => setCreatingShipment(true)}>
+              <Truck aria-hidden="true" />
+              Crear envío
             </Button>
           )}
           {canManage && unreserved && (
@@ -289,6 +306,8 @@ export function OrderDetailPage() {
                 <TableHead className="px-4 text-right">Aprobado</TableHead>
                 <TableHead className="px-4 text-right">Reservado</TableHead>
                 <TableHead className="px-4 text-right">Preparado</TableHead>
+                <TableHead className="px-4 text-right">Enviado</TableHead>
+                <TableHead className="px-4 text-right">Devuelto</TableHead>
                 <TableHead className="px-4 text-right">Faltante</TableHead>
                 <TableHead className="px-4 text-right">Pendiente</TableHead>
                 {canSeeReservations && <TableHead className="px-4">Reserva</TableHead>}
@@ -317,6 +336,8 @@ export function OrderDetailPage() {
                     <Qty value={line.approved_quantity} />
                     <Qty value={line.reserved_quantity} />
                     <Qty value={line.picked_quantity} />
+                    <Qty value={line.shipped_quantity} />
+                    <Qty value={line.returned_quantity} />
                     <Qty value={line.short_quantity} />
                     <Qty value={line.pending_quantity} strong />
                     {canSeeReservations && (
@@ -374,6 +395,40 @@ export function OrderDetailPage() {
             </CardContent>
           </Card>
         )}
+        {canSeeShipments && (
+          <Card className="gap-4">
+            <CardHeader>
+              <CardTitle className="text-base">Envíos</CardTitle>
+            </CardHeader>
+            <CardContent className="px-0">
+              {order.shipments.length === 0 ? (
+                <EmptyState icon={Truck} title="El pedido todavía no tiene envíos." />
+              ) : (
+                <ul className="flex flex-col divide-y" aria-label="Envíos del pedido">
+                  {order.shipments.map((shipment) => (
+                    <li
+                      key={shipment.id}
+                      className="flex items-center justify-between gap-3 px-4 py-3"
+                    >
+                      <div className="flex flex-col gap-0.5">
+                        <Link
+                          to={`/envios/${shipment.id}`}
+                          className="font-mono font-medium hover:underline"
+                        >
+                          {shipment.number}
+                        </Link>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {shipment.tracking_code}
+                        </span>
+                      </div>
+                      <ShipmentStatusBadge status={shipment.status as ShipmentStatus} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        )}
         {internal && (
           <Card className="gap-4">
             <CardHeader>
@@ -399,6 +454,11 @@ export function OrderDetailPage() {
       <ReasonDialog request={reason} onClose={() => setReason(null)} />
       <CloseShortDialog order={order} open={closingShort} onOpenChange={setClosingShort} />
       <CreatePickingDialog order={order} open={creatingPicking} onOpenChange={setCreatingPicking} />
+      <ShipmentFormDialog
+        order={order}
+        open={creatingShipment}
+        onOpenChange={setCreatingShipment}
+      />
     </div>
   )
 }

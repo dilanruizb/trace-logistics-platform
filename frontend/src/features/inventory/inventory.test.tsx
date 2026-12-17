@@ -58,6 +58,7 @@ describe("Inventario", () => {
           blocked_quantity: "3.000",
           inspection_quantity: "2.000",
           in_transit_quantity: "4.000",
+          outbound_in_transit_quantity: "1.000",
         },
       ]),
     })
@@ -79,6 +80,7 @@ describe("Inventario", () => {
       "3",
       "2",
       "4",
+      "1",
     ])
 
     // Desde el resumen se pasa a los saldos detallados de ese producto.

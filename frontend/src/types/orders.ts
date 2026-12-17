@@ -17,6 +17,8 @@ export const ORDER_STATUSES = [
   "IN_PICKING",
   "PARTIALLY_PICKED",
   "PICKED",
+  "PARTIALLY_SHIPPED",
+  "SHIPPED",
   "CANCELLED",
 ] as const
 export type OrderStatus = (typeof ORDER_STATUSES)[number]
@@ -36,6 +38,10 @@ export interface OrderLine {
   /** Reservado activo aún sin preparar. */
   reserved_quantity: string
   picked_quantity: string
+  /** Despachado (envíos confirmados). */
+  shipped_quantity: string
+  /** Devuelto de lo despachado. */
+  returned_quantity: string
   /** Faltante aceptado. */
   short_quantity: string
   /** approved − picked − short. */
@@ -47,6 +53,14 @@ export interface OrderLine {
 export interface OrderPickingRef {
   id: string
   number: string
+  status: string
+}
+
+/** Referencia a un envío del pedido. */
+export interface OrderShipmentRef {
+  id: string
+  number: string
+  tracking_code: string
   status: string
 }
 
@@ -67,6 +81,7 @@ export interface Order extends AuditFields {
   notes: string | null
   lines: OrderLine[]
   picking_orders: OrderPickingRef[]
+  shipments: OrderShipmentRef[]
   ready_for_dispatch: boolean
   cancelled_reason: string | null
 }

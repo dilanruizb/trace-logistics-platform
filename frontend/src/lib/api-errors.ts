@@ -74,6 +74,36 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, string>> = {
     "Todas las cantidades aprobadas son cero: aprobá al menos una cantidad mayor que 0, o rechazá la solicitud.",
   reservation_managed_by_order:
     "La reserva pertenece a un pedido: se libera o se consume desde el pedido (cancelándolo, cerrando faltantes o preparándolo), no desde la reserva.",
+  invalid_shipment_transition:
+    "El envío no puede pasar a ese estado desde su estado actual. Actualizá la pantalla para ver su situación.",
+  order_not_ready_for_dispatch:
+    "El pedido todavía no está listo para despacho: terminá de preparar la mercadería antes de crear el envío.",
+  carrier_inactive: "El transportista está inactivo. Activalo o elegí otro transportista.",
+  carrier_service_inactive: "El servicio del transportista está inactivo. Elegí otro servicio.",
+  carrier_has_active_shipments:
+    "El transportista tiene envíos despachados, en tránsito o en reparto: no se puede desactivar hasta que terminen.",
+  carrier_code_already_exists: "Ya existe un transportista con ese código.",
+  carrier_service_code_already_exists: "Ya existe un servicio con ese código en el transportista.",
+  destination_not_covered:
+    "El destino queda fuera de la cobertura del transportista (o del servicio elegido). Elegí otro transportista o servicio.",
+  shipment_not_editable:
+    "El envío ya no se puede editar: solo se modifican sus paquetes y su destino mientras está pendiente de despacho.",
+  quantity_exceeds_packable:
+    "La cantidad supera lo que se puede empacar de esa línea del pedido (preparado, menos lo ya enviado o empacado en otros envíos).",
+  stock_not_at_dispatch:
+    "El lote o la serie no está en la ubicación de despacho reservado para esa línea del pedido.",
+  service_weight_exceeded: "El peso del paquete supera el máximo del servicio del transportista.",
+  service_packages_exceeded:
+    "La cantidad de paquetes supera el máximo del servicio del transportista.",
+  shipment_not_dispatchable:
+    "Un envío no se puede agregar al despacho: tiene que estar preparado, ser del mismo depósito y transportista, y no estar en otro despacho abierto.",
+  order_has_shipments:
+    "El pedido tiene envíos despachados y no se puede cancelar. Gestioná la devolución desde sus envíos.",
+  order_has_open_shipments:
+    "El pedido tiene envíos pendientes o preparados. Cancelalos antes de cancelar el pedido.",
+  role_not_allowed_for_carrier_user:
+    "A un usuario de transportista solo se le puede asignar el rol Transportista.",
+  invalid_signature: "La firma de la integración no es válida.",
   concurrency_conflict:
     "Otra operación modificó estos datos al mismo tiempo. Actualizá la pantalla y volvé a intentar.",
 }

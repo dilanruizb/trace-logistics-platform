@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from flask import Flask
+from flask import Flask, request
 
 __version__ = "0.1.0"
 
@@ -65,6 +65,9 @@ def create_app(config_name: str | None = None) -> Flask:
     def _set_security_headers(response):
         for header, value in SECURITY_HEADERS.items():
             response.headers.setdefault(header, value)
+        # API responses carry user data: never cached by browsers/proxies (OpenAPI docs excluded).
+        if request.path.startswith("/api/v1/"):
+            response.headers.setdefault("Cache-Control", "no-store")
         return response
 
     return app
@@ -80,9 +83,12 @@ def _register_blueprints(api) -> None:
     from app.modules.customers.routes import blp as customers_blp
     from app.modules.deliveries.routes import delivery_attempts_blp, shipment_deliveries_blp
     from app.modules.incidents.routes import incidents_blp, types_blp
+    from app.modules.integrations.routes import blp as outbound_integrations_blp
     from app.modules.inventory.routes import blp as inventory_blp
     from app.modules.lots.routes import blp as lots_blp
     from app.modules.lots.routes import serials_blp
+    from app.modules.notifications.routes import blp as notifications_blp
+    from app.modules.notifications.routes import preferences_blp
     from app.modules.orders.routes import availability_blp, orders_blp, requests_blp
     from app.modules.picking.routes import differences_blp, order_picking_blp, picking_blp
     from app.modules.products.routes import blp as products_blp
@@ -142,3 +148,6 @@ def _register_blueprints(api) -> None:
     api.register_blueprint(indicators_blp, url_prefix="/api/v1/indicators")
     api.register_blueprint(portal_blp, url_prefix="/api/v1/portal")
     api.register_blueprint(traceability_blp, url_prefix="/api/v1/traceability")
+    api.register_blueprint(notifications_blp, url_prefix="/api/v1/notifications")
+    api.register_blueprint(preferences_blp, url_prefix="/api/v1/notification-preferences")
+    api.register_blueprint(outbound_integrations_blp, url_prefix="/api/v1/integrations")

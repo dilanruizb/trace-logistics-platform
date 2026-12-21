@@ -45,6 +45,7 @@ from app.modules.inventory.models import (
     InventoryBalance,
     InventoryReservationAllocation,
 )
+from app.modules.notifications.emit import emit
 from app.modules.orders import services as orders
 from app.modules.orders.models import Order, OrderLine
 from app.modules.picking.models import PickingDifference, PickingLine, PickingOrder
@@ -702,6 +703,18 @@ def complete_picking(ctx: AuthContext, picking_id: uuid.UUID) -> PickingOrder:
             _payload(picking, order_status=order.status, **totals),
         )
     ]
+    emit(
+        "order.picked",
+        picking.customer_id,
+        "picking_order",
+        picking.id,
+        {
+            "picking_order_id": picking.id,
+            "number": picking.number,
+            "order_id": picking.order_id,
+            "order_status": order.status,
+        },
+    )
     db.session.commit()
     _record_all(events)
     return get_picking(ctx, picking_id)

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import uuid
 
 import click
@@ -37,6 +38,9 @@ seed_cli = AuditedGroup("seed", help="Datos de demostración (nunca en producci�
 users_cli = AuditedGroup("users", help="Administración de usuarios.")
 mongo_cli = AuditedGroup("mongo", help="Mantenimiento de MongoDB.")
 inventory_cli = AuditedGroup("inventory", help="Controles de inventario.")
+notifications_cli = AuditedGroup(
+    "notifications", help="Notificaciones: procesamiento del outbox (email y webhooks)."
+)
 audit_cli = AuditedGroup(
     "audit", help="Auditoría: publicación a MongoDB, verificación, estadísticas."
 )
@@ -209,6 +213,61 @@ def audit_stats_command() -> None:
     click.echo(json.dumps(stats(), ensure_ascii=False, indent=2, default=str))
 
 
+@notifications_cli.command("dispatch")
+@click.option(
+    "--once", "mode", flag_value="once", default=True, help="Una ronda y salir (defecto)."
+)
+@click.option("--loop", "mode", flag_value="loop", help="Procesar en bucle hasta SIGTERM/SIGINT.")
+def notifications_dispatch_command(mode: str) -> None:
+    """Procesa el outbox: genera notificaciones, envía emails (SMTP) y webhooks con reintentos.
+
+    Idempotente y seguro con varios workers (FOR UPDATE SKIP LOCKED). Con --loop duerme
+    NOTIFY_POLL_SECONDS entre rondas y termina limpio con SIGTERM/SIGINT."""
+    import signal
+    import threading
+    from pathlib import Path
+
+    from app.extensions import db
+    from app.modules.notifications.dispatcher import process_batch
+
+    stop = threading.Event()
+    heartbeat = os.environ.get("NOTIFY_HEARTBEAT_FILE")
+
+    def _round() -> None:
+        try:
+            result = process_batch()
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception("Notification dispatch round failed")
+            if mode == "once":
+                raise click.ClickException("La ronda de notificaciones falló (ver logs).") from None
+            return
+        finally:
+            db.session.remove()
+        if mode == "once" or any(v for step in result.values() for v in step.values()):
+            click.echo(json.dumps(result, ensure_ascii=False))
+        if heartbeat:
+            try:
+                Path(heartbeat).touch()
+            except OSError:
+                current_app.logger.warning("Heartbeat file not writable")
+
+    if mode == "once":
+        _round()
+        return
+    previous = {
+        sig: signal.signal(sig, lambda *_: stop.set()) for sig in (signal.SIGTERM, signal.SIGINT)
+    }
+    try:
+        while not stop.is_set():
+            _round()
+            stop.wait(current_app.config["NOTIFY_POLL_SECONDS"])
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+    click.echo("Dispatcher detenido.")
+
+
 def _enable_migration_audit(app: Flask) -> None:
     """``flask db ...`` (Alembic opens its own connections): audit source MIGRATION."""
     group = app.cli.commands.get("db")
@@ -235,4 +294,5 @@ def register_cli(app: Flask) -> None:
     app.cli.add_command(mongo_cli)
     app.cli.add_command(inventory_cli)
     app.cli.add_command(audit_cli)
+    app.cli.add_command(notifications_cli)
     _enable_migration_audit(app)

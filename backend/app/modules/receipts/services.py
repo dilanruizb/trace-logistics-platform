@@ -59,6 +59,7 @@ from app.modules.customers.models import Customer
 from app.modules.inventory import services as inventory
 from app.modules.inventory.models import InventoryBalance
 from app.modules.lots.models import Lot, Serial
+from app.modules.notifications.emit import emit
 from app.modules.products.models import Product
 from app.modules.receipts.models import (
     EVIDENCE_MAX_BYTES,
@@ -947,6 +948,16 @@ def _register_receipt(
     db.session.flush()
     order_number, customer_id = order.number, order.customer_id
     movement_numbers = [movement.number for movement in movements]
+    receipt_payload = {
+        "receipt_id": receipt_id,
+        "number": receipt_number,
+        "receipt_order_number": order_number,
+        "order_status": order.status,
+        "discrepancies": len(discrepancies),
+    }
+    emit("receipt.confirmed", customer_id, "receipt", receipt_id, receipt_payload)
+    if discrepancies:
+        emit("receipt.discrepancy", customer_id, "receipt", receipt_id, receipt_payload)
     db.session.commit()
     EventStore.record(
         EVENT_RECEIPT_REGISTERED,

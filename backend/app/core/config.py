@@ -167,6 +167,25 @@ class Config:
         # Reports (Etapa 10): an export with more rows than this -> 422 ``export_too_large``.
         self.EXPORT_MAX_ROWS = max(1, _env_int("EXPORT_MAX_ROWS", 50000))
 
+        # Notifications (Etapa 11). Email only through SMTP: without ``SMTP_HOST`` the email
+        # channel is disabled and deliveries are SKIPPED (never reported as sent).
+        self.SMTP_HOST = _env("SMTP_HOST")
+        self.SMTP_PORT = _env_int("SMTP_PORT", 587)
+        self.SMTP_USER = _env("SMTP_USER")
+        self.SMTP_PASSWORD = _env("SMTP_PASSWORD")
+        self.SMTP_FROM = _env("SMTP_FROM")
+        self.SMTP_STARTTLS = _env_bool("SMTP_STARTTLS", True)
+        self.NOTIFY_MAX_ATTEMPTS = max(1, _env_int("NOTIFY_MAX_ATTEMPTS", 6))
+        self.NOTIFY_BATCH_SIZE = max(1, _env_int("NOTIFY_BATCH_SIZE", 50))
+        self.NOTIFY_POLL_SECONDS = max(1, _env_int("NOTIFY_POLL_SECONDS", 5))
+        self.NOTIFY_TIMEOUT_SECONDS = max(1, _env_int("NOTIFY_TIMEOUT_SECONDS", 10))
+
+        # Outbound webhooks (Etapa 11). Private/loopback/link-local destinations are blocked
+        # unless ``INTEGRATIONS_ALLOW_PRIVATE_HOSTS`` (never allowed in production). ``https`` is
+        # mandatory in production.
+        self.INTEGRATIONS_ALLOW_PRIVATE_HOSTS = _env_bool("INTEGRATIONS_ALLOW_PRIVATE_HOSTS", False)
+        self.INTEGRATIONS_REQUIRE_HTTPS = self.APP_ENV == "production"
+
     def _default_upload_dir(self) -> str:
         return DEFAULT_UPLOAD_DIR
 
@@ -235,6 +254,8 @@ class ProductionConfig(Config):
             errors.append("DATABASE_URL es obligatorio en producción.")
         if not self.MONGO_URI:
             errors.append("MONGO_URI es obligatorio en producción.")
+        if self.INTEGRATIONS_ALLOW_PRIVATE_HOSTS:
+            errors.append("INTEGRATIONS_ALLOW_PRIVATE_HOSTS no se admite en producción.")
         if errors:
             raise RuntimeError("Configuración de producción inválida: " + " ".join(errors))
 

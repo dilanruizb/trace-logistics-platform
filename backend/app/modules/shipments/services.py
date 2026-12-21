@@ -69,6 +69,7 @@ from app.modules.deliveries.models import DeliveryAttempt, DeliveryReschedule
 from app.modules.inventory import services as inventory
 from app.modules.inventory.models import InventoryReservation
 from app.modules.lots.models import Serial
+from app.modules.notifications.emit import emit
 from app.modules.orders import services as orders
 from app.modules.orders.models import Order, OrderLine
 from app.modules.products.models import Product
@@ -313,6 +314,24 @@ def _movements_payload(movements: list[Any]) -> list[dict[str, Any]]:
         }
         for movement in movements
     ]
+
+
+def _emit_status_changed(shipment: Shipment, previous_status: str, event_id: uuid.UUID) -> None:
+    """Outbox notification of a shipment status change (same transaction as the change)."""
+    emit(
+        "shipment.status_changed",
+        shipment.customer_id,
+        "shipment",
+        shipment.id,
+        {
+            "shipment_id": shipment.id,
+            "number": shipment.number,
+            "tracking_code": shipment.tracking_code,
+            "previous_status": previous_status,
+            "status": shipment.status,
+        },
+        dedupe_token=event_id,
+    )
 
 
 def _add_tracking_event(
@@ -1432,11 +1451,12 @@ def return_shipment(ctx: AuthContext, shipment_id: uuid.UUID, data: dict[str, An
     shipment.returned_location_id = location.id
     shipment.updated_by_id = ctx.user_id
     db.session.flush()
-    _add_tracking_event(
+    returned_event = _add_tracking_event(
         shipment,
         "RETURNED",
         notes=data["reason"] + (f" — {data['notes']}" if data.get("notes") else ""),
     )
+    _emit_status_changed(shipment, previous_status, returned_event.id)
     change = orders.update_order_status(order, ctx.user_id)
     _order_event(
         order,
@@ -1571,6 +1591,8 @@ def create_tracking_event(
         ),
     )
     event_id = event.id
+    if new_status is not None and new_status != previous_status:
+        _emit_status_changed(shipment, previous_status, event_id)
     db.session.commit()
     pending.record()
     created = db.session.get(ShipmentTrackingEvent, event_id)
@@ -1721,6 +1743,8 @@ def _apply_external_update(
                 occurred_at=update.occurred_at,
             ),
         )
+        if new_status is not None:
+            _emit_status_changed(shipment, previous_status, event.id)
         db.session.commit()
         pending.record()
         return None
@@ -2219,6 +2243,20 @@ def confirm_dispatch(ctx: AuthContext, dispatch_id: uuid.UUID, data: dict[str, A
                 dispatched_at=moment,
                 movements=_movements_payload(movements_by_shipment.get(str(shipment.id), [])),
             ),
+        )
+    for shipment in shipments:
+        emit(
+            "shipment.dispatched",
+            shipment.customer_id,
+            "shipment",
+            shipment.id,
+            {
+                "shipment_id": shipment.id,
+                "number": shipment.number,
+                "tracking_code": shipment.tracking_code,
+                "dispatch_number": dispatch.number,
+                "status": shipment.status,
+            },
         )
     pending.add(
         EVENT_DISPATCH_CONFIRMED,

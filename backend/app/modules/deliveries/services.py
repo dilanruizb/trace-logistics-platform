@@ -66,6 +66,7 @@ from app.modules.deliveries.schemas import (
     AttemptDataSchema,
     DeliveryEvidenceFormSchema,
 )
+from app.modules.notifications.emit import emit
 from app.modules.orders import services as orders
 from app.modules.shipments import services as shipments
 from app.modules.shipments.models import SHIPMENT_DISPATCHED_STATUSES, Shipment, ShipmentItem
@@ -853,6 +854,20 @@ def _record_attempt(
             },
         )
         attempt_id = attempt.id
+        emit(
+            "delivery.recorded",
+            shipment.customer_id,
+            "delivery_attempt",
+            attempt_id,
+            {
+                "attempt_id": attempt_id,
+                "number": attempt.number,
+                "shipment_id": shipment.id,
+                "shipment_number": shipment.number,
+                "result": result,
+                "status": shipment.status,
+            },
+        )
         db.session.commit()
     except _Replay:
         raise

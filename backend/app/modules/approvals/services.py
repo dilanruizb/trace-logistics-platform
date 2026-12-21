@@ -41,6 +41,7 @@ from app.extensions import db
 from app.modules.approvals.models import ApprovalPolicy, RequestApproval
 from app.modules.customers.models import Customer
 from app.modules.inventory import services as inventory
+from app.modules.notifications.emit import emit
 from app.modules.orders import services as orders
 from app.modules.orders.models import OperationRequest
 from app.modules.products.models import Product
@@ -254,6 +255,14 @@ def approve_request(
             {"request_id": request.id, "number": request.number, "version": request.version},
         )
         orders.convert_request(request, ctx.user_id, events)
+        emit(
+            "order.approved",
+            request.customer_id,
+            "operation_request",
+            request.id,
+            {"request_id": request.id, "number": request.number, "version": request.version},
+            dedupe_token=request.version,
+        )
     db.session.commit()
     events.record()
     return orders.get_request(ctx, request_id)
@@ -280,6 +289,14 @@ def reject_request(
     db.session.flush()
     customer_id, number, version = request.customer_id, request.number, request.version
     approval_id = approval.id
+    emit(
+        "order.rejected",
+        customer_id,
+        "operation_request",
+        request_id,
+        {"request_id": request_id, "number": number, "version": version},
+        dedupe_token=approval_id,
+    )
     db.session.commit()
     for event_type in (EVENT_REJECTED, EVENT_REQUEST_REJECTED):
         EventStore.record(

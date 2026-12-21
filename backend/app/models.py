@@ -29,6 +29,7 @@ from app.modules.incidents.models import (
     IncidentResolution,
     IncidentType,
 )
+from app.modules.integrations.models import IntegrationDelivery, IntegrationEndpoint
 from app.modules.inventory.models import (
     InventoryBalance,
     InventoryMovement,
@@ -38,6 +39,12 @@ from app.modules.inventory.models import (
     InventoryTransferLine,
 )
 from app.modules.lots.models import Lot, Serial
+from app.modules.notifications.models import (
+    Notification,
+    NotificationDelivery,
+    NotificationOutbox,
+    NotificationPreference,
+)
 from app.modules.orders.models import (
     OperationRequest,
     OperationRequestLine,
@@ -93,6 +100,8 @@ __all__ = [
     "IncidentEvidence",
     "IncidentResolution",
     "IncidentType",
+    "IntegrationDelivery",
+    "IntegrationEndpoint",
     "InventoryBalance",
     "InventoryMovement",
     "InventoryReservation",
@@ -102,6 +111,10 @@ __all__ = [
     "Location",
     "LoginAttempt",
     "Lot",
+    "Notification",
+    "NotificationDelivery",
+    "NotificationOutbox",
+    "NotificationPreference",
     "OperationRequest",
     "OperationRequestLine",
     "Order",

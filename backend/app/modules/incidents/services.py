@@ -62,6 +62,7 @@ from app.modules.incidents.models import (
 )
 from app.modules.inventory.models import InventoryMovement
 from app.modules.lots.models import Lot, Serial
+from app.modules.notifications.emit import emit
 from app.modules.orders.models import Order
 from app.modules.picking.models import PickingOrder
 from app.modules.products.models import Product
@@ -1026,6 +1027,18 @@ def create_incident(ctx: AuthContext, data: dict[str, Any]) -> Incident:
                 "assignee_id": assignee_id,
             },
         )
+        emit(
+            "incident.opened",
+            customer_id,
+            "incident",
+            incident_id,
+            {
+                "incident_id": incident_id,
+                "number": incident.number,
+                "priority": incident.priority,
+                "status": incident.status,
+            },
+        )
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
@@ -1268,6 +1281,18 @@ def resolve(ctx: AuthContext, incident_id: uuid.UUID, data: dict[str, Any]) -> I
                 "compensation_reference": reference,
                 "requires_closure_approval": incident.type.requires_closure_approval,
             },
+        )
+        emit(
+            "incident.resolved",
+            incident.customer_id,
+            "incident",
+            incident.id,
+            {
+                "incident_id": incident.id,
+                "number": incident.number,
+                "result": resolution.result,
+            },
+            dedupe_token=resolution.id,
         )
         db.session.commit()
     except Exception:

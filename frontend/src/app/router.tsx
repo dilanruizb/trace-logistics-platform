@@ -6,6 +6,10 @@ import { ApprovalDecisionPage } from "@/features/approvals/approval-decision-pag
 import { ApprovalsPage } from "@/features/approvals/approvals-page"
 import { PoliciesPage } from "@/features/approvals/policies-page"
 import { RequireInternal, RequirePermission } from "@/features/auth/can"
+import { RolesPage } from "@/features/roles/roles-page"
+import { IntegrationsPage } from "@/features/integrations/integrations-page"
+import { NotificationPreferencesPage } from "@/features/notifications/preferences-page"
+import { NotificationsPage } from "@/features/notifications/notifications-page"
 import { LoginPage } from "@/features/auth/login-page"
 import type { PermissionRequirement } from "@/features/auth/permissions"
 import { ProtectedRoute } from "@/features/auth/protected-route"
@@ -244,6 +248,10 @@ export const routes: RouteObject[] = [
       guarded("trazabilidad/lotes/:id", "traceability.read", <LotTrajectoryPage />),
       guarded("trazabilidad/series/:id", "traceability.read", <SerialTrajectoryPage />),
       guarded("trazabilidad/:kind/:id", "traceability.read", <TimelinePage />),
+      guarded("notificaciones", "notifications.read", <NotificationsPage />),
+      guarded("notificaciones/preferencias", "notifications.read", <NotificationPreferencesPage />),
+      guarded("integraciones", "integrations.manage", <IntegrationsPage />, true),
+      guarded("roles", "roles.read", <RolesPage />),
       { path: "403", element: <ForbiddenPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

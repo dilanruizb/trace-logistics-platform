@@ -101,6 +101,10 @@ export const API_ERROR_MESSAGES: Readonly<Record<string, string>> = {
     "El pedido tiene envíos despachados y no se puede cancelar. Gestioná la devolución desde sus envíos.",
   order_has_open_shipments:
     "El pedido tiene envíos pendientes o preparados. Cancelalos antes de cancelar el pedido.",
+  role_name_exists: "Ya existe un rol con ese nombre. Elegí otro nombre.",
+  system_role_locked: "Este rol de sistema está protegido y sus permisos no se pueden modificar.",
+  privilege_escalation:
+    "No podés otorgar permisos que vos no tenés. Quitá los permisos que excedan los tuyos e intentá de nuevo.",
   role_not_allowed_for_carrier_user:
     "A un usuario de transportista solo se le puede asignar el rol Transportista.",
   shipment_not_deliverable:

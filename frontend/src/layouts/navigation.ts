@@ -2,6 +2,8 @@ import {
   ArrowRightLeft,
   BadgeCheck,
   BookmarkCheck,
+  Bell,
+  Plug,
   ClipboardCheck,
   ClipboardPen,
   Container,
@@ -186,6 +188,12 @@ export const navigation: NavSection[] = [
         internalOnly: true,
       },
       {
+        label: "Notificaciones",
+        icon: Bell,
+        to: "/notificaciones",
+        permission: "notifications.read",
+      },
+      {
         label: "Trazabilidad",
         icon: Waypoints,
         to: "/trazabilidad",
@@ -204,7 +212,14 @@ export const navigation: NavSection[] = [
         permission: "approvals.manage",
         internalOnly: true,
       },
-      { label: "Roles y permisos", icon: ShieldCheck, permission: "roles.read" },
+      {
+        label: "Integraciones",
+        icon: Plug,
+        to: "/integraciones",
+        permission: "integrations.manage",
+        internalOnly: true,
+      },
+      { label: "Roles y permisos", icon: ShieldCheck, to: "/roles", permission: "roles.read" },
     ],
   },
 ]

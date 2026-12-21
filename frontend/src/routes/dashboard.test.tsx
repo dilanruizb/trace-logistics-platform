@@ -2,7 +2,21 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { degradedResponse, healthyResponse, jsonResponse, renderRoute } from "@/test/render"
+import {
+  authResponse,
+  degradedResponse,
+  healthyResponse,
+  jsonResponse,
+  renderRoute,
+} from "@/test/render"
+import { PERMISSION_CODES } from "@/types/auth"
+
+// La campana de notificaciones de la cabecera consulta `/notifications/unread-count`; estas pruebas
+// verifican el panel con UNA sola petición (`/health`), así que arrancan sin `notifications.read`
+// (la campana tiene sus propias pruebas en `features/notifications`).
+const session = authResponse({
+  permissions: PERMISSION_CODES.filter((code) => code !== "notifications.read"),
+})
 
 function getRow(name: string) {
   const list = screen.getByRole("list", { name: "Componentes del sistema" })
@@ -20,7 +34,7 @@ describe("DashboardPage", () => {
   it("muestra el esqueleto de carga mientras consulta la API", () => {
     vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise<Response>(() => {}))
 
-    renderRoute("/")
+    renderRoute("/", { session })
 
     expect(screen.getByRole("heading", { name: "Panel" })).toBeInTheDocument()
     expect(screen.getByLabelText("Cargando estado del sistema")).toBeInTheDocument()
@@ -29,7 +43,7 @@ describe("DashboardPage", () => {
   it("muestra los servicios operativos con una respuesta saludable", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(healthyResponse))
 
-    renderRoute("/")
+    renderRoute("/", { session })
 
     expect(await screen.findByText("Operativa")).toBeInTheDocument()
     expect(getRow("API").getByText("Operativa")).toBeInTheDocument()
@@ -43,7 +57,7 @@ describe("DashboardPage", () => {
   it("muestra el estado degradado cuando el backend responde 503", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(degradedResponse, 503))
 
-    renderRoute("/")
+    renderRoute("/", { session })
 
     expect(await screen.findByText(/Servicio degradado/)).toBeInTheDocument()
     expect(getRow("API").getByText("Degradada")).toBeInTheDocument()
@@ -57,7 +71,7 @@ describe("DashboardPage", () => {
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(jsonResponse(healthyResponse))
 
-    renderRoute("/")
+    renderRoute("/", { session })
 
     const alert = await screen.findByRole("alert")
     expect(within(alert).getByText("No se pudo obtener el estado del sistema.")).toBeInTheDocument()
@@ -78,7 +92,7 @@ describe("DashboardPage", () => {
       )
     )
 
-    renderRoute("/")
+    renderRoute("/", { session })
 
     const alert = await screen.findByRole("alert")
     expect(within(alert).getByText(/Error interno del servidor/)).toBeInTheDocument()
@@ -88,7 +102,7 @@ describe("DashboardPage", () => {
   it("muestra el menú con Panel, Reportes e Indicadores habilitados", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(healthyResponse))
 
-    renderRoute("/")
+    renderRoute("/", { session })
 
     const nav = screen.getAllByRole("navigation", { name: "Navegación principal" })[0]
     expect(within(nav).getByRole("link", { name: /Panel/ })).toHaveAttribute("href", "/")

@@ -13,6 +13,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { NotificationBell } from "@/features/notifications/notification-bell"
 import { UserMenu } from "@/features/auth/user-menu"
 import { SidebarNav } from "@/layouts/sidebar-nav"
 import { cn } from "@/lib/utils"
@@ -112,6 +113,7 @@ export function AppLayout() {
             Plataforma de gestión y trazabilidad logística
           </span>
           <div className="ml-auto flex items-center gap-1">
+            <NotificationBell />
             <ThemeToggle />
             <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-5" />
             <UserMenu />

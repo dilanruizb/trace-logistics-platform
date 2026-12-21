@@ -125,6 +125,18 @@ describe("filterNavigation", () => {
     expect(byLabel.get("Aprobaciones")).toBe("/aprobaciones")
   })
 
+  it("Roles y permisos tiene ruta y exige roles.read (ya no es un marcador «Pronto»)", () => {
+    const item = navigation.flatMap((s) => s.items).find((i) => i.label === "Roles y permisos")
+    expect(item?.to).toBe("/roles")
+    expect(item?.permission).toBe("roles.read")
+    const visible = (perms: string[]) =>
+      filterNavigation(navigation, (p) => perms.includes(p), { isExternal: false }).flatMap((s) =>
+        s.items.map((i) => i.label)
+      )
+    expect(visible(["roles.read"])).toContain("Roles y permisos")
+    expect(visible(["users.read"])).not.toContain("Roles y permisos")
+  })
+
   it("Incidencias tiene ruta y exige incidents.read", () => {
     const item = navigation.flatMap((s) => s.items).find((i) => i.label === "Incidencias")
     expect(item?.to).toBe("/incidencias")

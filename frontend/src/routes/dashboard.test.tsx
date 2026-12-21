@@ -85,16 +85,24 @@ describe("DashboardPage", () => {
     expect(within(alert).getByText(/internal_error/)).toBeInTheDocument()
   })
 
-  it("muestra el menú con Panel habilitado y el resto de los módulos como próximamente", async () => {
+  it("muestra el menú con Panel, Reportes e Indicadores habilitados", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(healthyResponse))
 
     renderRoute("/")
 
     const nav = screen.getAllByRole("navigation", { name: "Navegación principal" })[0]
     expect(within(nav).getByRole("link", { name: /Panel/ })).toHaveAttribute("href", "/")
-    const entregas = within(nav).getByRole("link", { name: "Reportes (próximamente)" })
-    expect(entregas).toHaveAttribute("aria-disabled", "true")
-    expect(entregas).not.toHaveAttribute("href")
+    // Reportes ya no es un placeholder: es un enlace real a /reportes.
+    expect(within(nav).queryByRole("link", { name: "Reportes (próximamente)" })).toBeNull()
+    const reportes = within(nav).getByRole("link", { name: /Reportes/ })
+    expect(reportes).toHaveAttribute("href", "/reportes")
+    expect(reportes).not.toHaveAttribute("aria-disabled")
+    expect(within(nav).getByRole("link", { name: /Indicadores/ })).toHaveAttribute(
+      "href",
+      "/indicadores"
+    )
+    // El portal es solo para usuarios de cliente.
+    expect(within(nav).queryByRole("link", { name: /Portal/ })).toBeNull()
     expect(within(nav).getByRole("link", { name: /Incidencias/ })).toHaveAttribute(
       "href",
       "/incidencias"

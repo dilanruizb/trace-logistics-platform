@@ -42,6 +42,10 @@ import { ReceiptOrderFormPage } from "@/features/receipt-orders/receipt-order-fo
 import { ReceiptOrdersPage } from "@/features/receipt-orders/receipt-orders-page"
 import { ReceiptDetailPage } from "@/features/receipts/receipt-detail-page"
 import { ReceiptsPage } from "@/features/receipts/receipts-page"
+import { IndicatorsPage } from "@/features/reports/indicators-page"
+import { PortalPage } from "@/features/reports/portal-page"
+import { ReportCatalogPage } from "@/features/reports/report-catalog-page"
+import { ReportViewerPage } from "@/features/reports/report-viewer-page"
 import { RegisterReceiptPage } from "@/features/receipts/register-receipt-page"
 import { RequestDetailPage } from "@/features/requests/request-detail-page"
 import { RequestFormPage } from "@/features/requests/request-form-page"
@@ -231,6 +235,10 @@ export const routes: RouteObject[] = [
       guarded("transportistas", "carriers.read", <CarriersPage />, true),
       guarded("transportistas/:carrierId", "carriers.read", <CarrierDetailPage />, true),
       guarded("auditoria", "audit.read", <AuditPage />, true),
+      guarded("reportes", "reports.read", <ReportCatalogPage />),
+      guarded("reportes/:code", "reports.read", <ReportViewerPage />),
+      guarded("indicadores", "reports.read", <IndicatorsPage />),
+      guarded("portal", "reports.read", <PortalPage />),
       guarded("trazabilidad", "traceability.read", <TraceabilityPage />),
       guarded("trazabilidad/productos/:id", "traceability.read", <ProductTrajectoryPage />),
       guarded("trazabilidad/lotes/:id", "traceability.read", <LotTrajectoryPage />),

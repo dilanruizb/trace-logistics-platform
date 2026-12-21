@@ -58,6 +58,7 @@ export const PERMISSION_CODES = [
   "incidents.reopen",
   "incidents.configure",
   "reports.read",
+  "reports.export",
   "audit.read",
   "audit.verify",
   "traceability.read",

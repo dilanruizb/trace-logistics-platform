@@ -13,9 +13,50 @@ describe("filterNavigation", () => {
     expect(visibleLabels([])).toEqual(["Panel"])
   })
 
-  it("con todos los permisos muestra todo el menú", () => {
-    const all = navigation.flatMap((s) => s.items.map((i) => i.label))
-    expect(visibleLabels([...PERMISSION_CODES])).toEqual(all)
+  it("con todos los permisos muestra todo el menú interno (sin las entradas solo-externas)", () => {
+    const all = navigation.flatMap((s) =>
+      s.items.filter((i) => !i.externalOnly).map((i) => i.label)
+    )
+    const visible = visibleLabels([...PERMISSION_CODES])
+    expect(visible).toEqual(all)
+    expect(visible).toContain("Reportes")
+    expect(visible).toContain("Indicadores")
+    expect(visible).not.toContain("Portal")
+  })
+
+  it("Reportes e Indicadores tienen ruta y exigen reports.read; Portal es solo externo", () => {
+    const items = navigation.flatMap((s) => s.items)
+    const byLabel = new Map(items.map((i) => [i.label, i]))
+    expect(byLabel.get("Reportes")).toMatchObject({ to: "/reportes", permission: "reports.read" })
+    expect(byLabel.get("Indicadores")).toMatchObject({
+      to: "/indicadores",
+      permission: "reports.read",
+    })
+    expect(byLabel.get("Portal")).toMatchObject({
+      to: "/portal",
+      permission: "reports.read",
+      externalOnly: true,
+    })
+    expect(byLabel.get("Reportes")?.externalOnly).toBeFalsy()
+  })
+
+  it("el usuario de cliente con reports.read ve Portal, Reportes e Indicadores", () => {
+    const set = new Set<string>(["reports.read"])
+    const external = filterNavigation(navigation, (p) => set.has(p), { isExternal: true }).flatMap(
+      (s) => s.items.map((i) => i.label)
+    )
+    expect(external).toEqual(expect.arrayContaining(["Portal", "Reportes", "Indicadores"]))
+    const internal = filterNavigation(navigation, (p) => set.has(p)).flatMap((s) =>
+      s.items.map((i) => i.label)
+    )
+    expect(internal).not.toContain("Portal")
+    expect(internal).toEqual(expect.arrayContaining(["Reportes", "Indicadores"]))
+  })
+
+  it("sin reports.read no aparece ninguna entrada de reportes", () => {
+    const labels = visibleLabels(["reports.export"])
+    expect(labels).not.toContain("Reportes")
+    expect(labels).not.toContain("Indicadores")
   })
 
   it("PICKER (products.read, inventory.read, warehouses.read) no ve Usuarios ni Clientes", () => {

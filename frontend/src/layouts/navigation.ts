@@ -13,6 +13,7 @@ import {
   ChartColumn,
   ClipboardList,
   FolderTree,
+  Gauge,
   Hash,
   Layers,
   Waypoints,
@@ -30,6 +31,7 @@ import {
   ScanBarcode,
   ScrollText,
   ShieldCheck,
+  Store,
   Users,
   type LucideIcon,
 } from "lucide-react"
@@ -48,6 +50,8 @@ export interface NavItem {
   permission?: PermissionCode
   /** Solo para usuarios internos (los usuarios de cliente no lo ven aunque tengan el permiso). */
   internalOnly?: boolean
+  /** Solo para usuarios externos (portal de clientes). */
+  externalOnly?: boolean
 }
 
 export interface NavSection {
@@ -165,7 +169,15 @@ export const navigation: NavSection[] = [
         permission: "approvals.decide",
         internalOnly: true,
       },
-      { label: "Reportes", icon: ChartColumn, permission: "reports.read" },
+      { label: "Reportes", icon: ChartColumn, to: "/reportes", permission: "reports.read" },
+      { label: "Indicadores", icon: Gauge, to: "/indicadores", permission: "reports.read" },
+      {
+        label: "Portal",
+        icon: Store,
+        to: "/portal",
+        permission: "reports.read",
+        externalOnly: true,
+      },
       {
         label: "Auditoría",
         icon: ScrollText,
@@ -211,7 +223,9 @@ export function filterNavigation(
       ...section,
       items: section.items.filter(
         (item) =>
-          (!item.permission || canSee(item.permission)) && !(isExternal && item.internalOnly)
+          (!item.permission || canSee(item.permission)) &&
+          !(isExternal && item.internalOnly) &&
+          !(!isExternal && item.externalOnly)
       ),
     }))
     .filter((section) => section.items.length > 0)

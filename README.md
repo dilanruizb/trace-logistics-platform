@@ -4,14 +4,15 @@ Plataforma web multicliente para recepción, almacenamiento, inventario, pedidos
 incidencias, aprobaciones, auditoría y reportes. Monolito modular: Flask + PostgreSQL + MongoDB en el
 backend y React + TypeScript en el frontend.
 
-> Estado: **Etapa 8 — incidencias y resolución.** Módulo centralizado: tipos configurables, incidencias ligadas a una
-> operación (recepción, discrepancia, pedido, preparación, despacho, envío o intento de entrega) con flujo de estados
-> controlado, asignación, comentarios internos/públicos, evidencias, resolución con causa y acción correctiva, cierre
-> con segregación de funciones, reapertura e historial inmutable. Nunca modifica operaciones confirmadas: referencia
-> los procedimientos compensatorios de cada módulo. Portal de cliente para reportar y consultar lo propio.
+> Estado: **Etapa 9 — auditoría y trazabilidad integral.** Registro de auditoría en PostgreSQL escrito por triggers
+> en la misma transacción que cada cambio (52 tablas de negocio), append-only, con actor, origen, solicitud y cadena
+> de hashes por entidad verificable (`/audit/integrity`, `flask audit verify`); publicación idempotente a MongoDB con
+> marca de agua (`flask audit publish|reconcile`); historial de producto, lote y serie, y líneas de tiempo de pedidos,
+> recepciones y envíos. Los clientes ven la trazabilidad de lo propio, sin actores ni ubicaciones internas.
 > Contratos: [Etapa 3](docs/etapa3-catalogo-contrato.md) · [Etapa 4](docs/etapa4-inventario-contrato.md) ·
 > [Etapa 5](docs/etapa5-pedidos-contrato.md) · [Etapa 6](docs/etapa6-despachos-contrato.md) ·
-> [Etapa 7](docs/etapa7-entregas-contrato.md) · [Etapa 8](docs/etapa8-incidencias-contrato.md).
+> [Etapa 7](docs/etapa7-entregas-contrato.md) · [Etapa 8](docs/etapa8-incidencias-contrato.md) ·
+> [Etapa 9](docs/etapa9-auditoria-contrato.md).
 
 ## Requisitos
 

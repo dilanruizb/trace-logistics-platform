@@ -82,8 +82,10 @@ INCIDENT_PERMISSIONS = {
     "incidents.reopen",
     "incidents.configure",
 }
+AUDIT_PERMISSIONS = {"audit.verify", "traceability.read"}
 PERMISSION_CATALOG = (
     PERMISSION_CATALOG
+    | AUDIT_PERMISSIONS
     | CATALOG_PERMISSIONS
     | INVENTORY_PERMISSIONS
     | ORDER_PERMISSIONS
@@ -94,7 +96,7 @@ PERMISSION_CATALOG = (
 
 SYSTEM_ROLES = {
     "SUPER_ADMIN": PERMISSION_CATALOG,
-    "LOGISTICS_ADMIN": PERMISSION_CATALOG - {"roles.manage"},
+    "LOGISTICS_ADMIN": PERMISSION_CATALOG - {"roles.manage", "audit.verify"},
     "SUPERVISOR": (CATALOG_PERMISSIONS - {"products.transfer_owner"})
     | INVENTORY_PERMISSIONS
     | (ORDER_PERMISSIONS - {"approvals.manage"})
@@ -111,6 +113,7 @@ SYSTEM_ROLES = {
         "reports.read",
         "carriers.read",
         "shipments.track",
+        "traceability.read",
     }
     | DELIVERY_PERMISSIONS
     | (INCIDENT_PERMISSIONS - {"incidents.configure"}),
@@ -124,6 +127,7 @@ SYSTEM_ROLES = {
         "warehouses.read",
         "receipts.read",
         "requests.read",
+        "traceability.read",
     },
     "WAREHOUSE_OPERATOR": {
         "customers.read",
@@ -136,6 +140,7 @@ SYSTEM_ROLES = {
         "orders.read",
         "picking.read",
         "picking.execute",
+        "traceability.read",
     },
     "PICKER": {
         "products.read",
@@ -144,6 +149,7 @@ SYSTEM_ROLES = {
         "orders.read",
         "picking.read",
         "picking.execute",
+        "traceability.read",
     },
     "DISPATCH_OPERATOR": {
         "customers.read",
@@ -158,7 +164,7 @@ SYSTEM_ROLES = {
         "shipments.track",
     }
     | DELIVERY_PERMISSIONS
-    | {"incidents.read", "incidents.create", "incidents.manage"},
+    | {"incidents.read", "incidents.create", "incidents.manage", "traceability.read"},
     "CARRIER": {"shipments.read", "shipments.track", "deliveries.read", "deliveries.record"},
     "AUDITOR": {
         "users.read",
@@ -177,6 +183,8 @@ SYSTEM_ROLES = {
         "carriers.read",
         "deliveries.read",
         "incidents.read",
+        "audit.verify",
+        "traceability.read",
     },
     "CUSTOMER_USER": {
         "customers.read",
@@ -191,6 +199,7 @@ SYSTEM_ROLES = {
         "deliveries.read",
         "incidents.read",
         "incidents.create",
+        "traceability.read",
     },
 }
 

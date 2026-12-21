@@ -136,6 +136,7 @@ def test_picker_role_cannot_manage_users(client, make_user):
         "picking.execute",
         "picking.read",
         "products.read",
+        "traceability.read",
         "warehouses.read",
     ]
     for path in ("/api/v1/users", "/api/v1/customers", "/api/v1/roles"):
@@ -355,7 +356,8 @@ def test_cannot_grant_role_with_permissions_the_actor_lacks(
     )
 
     error = assert_error(response, 403, "privilege_escalation")
-    assert error["details"]["missing_permissions"] == ["roles.manage"]
+    # LOGISTICS_ADMIN lacks roles.manage and (Etapa 9) audit.verify (SUPER_ADMIN/AUDITOR only).
+    assert error["details"]["missing_permissions"] == ["audit.verify", "roles.manage"]
     # A role fully covered by the actor's permissions is fine.
     response = client.post(
         f"/api/v1/users/{demo_data['users'][AUDITOR]}/roles",
@@ -407,6 +409,7 @@ def test_scoped_assigner_only_reaches_its_customer(client, admin_headers, make_u
             "orders.read",
             "picking.read",
             "picking.execute",
+            "traceability.read",
         ],
         role_scope=demo_data["andina"],
     )

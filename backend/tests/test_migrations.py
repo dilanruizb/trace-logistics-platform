@@ -292,6 +292,12 @@ INCIDENT_FUNCTIONS = {
     "incident_evidences_integrity_check",
 }
 INCIDENT_SEQUENCES = {"incident_number_seq"}
+
+# Etapa 9 (head revision 9d5e7f3a0b24): audit_log + one trg_audit_<table> trigger per audited table.
+AUDIT_TABLES = {"audit_log", "audit_publication"}
+AUDIT_FUNCTIONS = {"trace_audit_row", "trace_audit_row_hash", "audit_publication_guard"}
+AUDIT_STRUCTURAL_TRIGGERS = {"trg_audit_log_immutable", "trg_audit_publication_guard"}
+AUDIT_PERMISSION_CODES = {"audit.verify", "traceability.read"}
 INCIDENT_CONSTRAINTS = {
     "uq_picking_orders_id_customer_id",
     "uq_receipt_discrepancies_id_customer_id",
@@ -347,6 +353,7 @@ def _assert_at_head(state: dict) -> None:
         | SHIPMENT_TABLES
         | DELIVERY_TABLES
         | INCIDENT_TABLES
+        | AUDIT_TABLES
     )
     assert "trg_user_roles_customer_scope" in state["triggers"]
     assert state["triggers"] >= (
@@ -356,10 +363,14 @@ def _assert_at_head(state: dict) -> None:
         | SHIPMENT_TRIGGERS
         | DELIVERY_TRIGGERS
         | INCIDENT_TRIGGERS
+        | AUDIT_STRUCTURAL_TRIGGERS
     )
+    assert any(t.startswith("trg_audit_") for t in state["triggers"])
     assert "user_roles_customer_scope" in state["functions"]
-    assert state["functions"] >= INVENTORY_FUNCTIONS | ORDER_FUNCTIONS | INCIDENT_FUNCTIONS
-    assert state["counts"]["permissions"] == 54
+    assert state["functions"] >= (
+        INVENTORY_FUNCTIONS | ORDER_FUNCTIONS | INCIDENT_FUNCTIONS | AUDIT_FUNCTIONS
+    )
+    assert state["counts"]["permissions"] == 56
     assert state["counts"]["system_roles"] == 10
     assert state["counts"]["role_permissions"] > 0
 
@@ -509,6 +520,84 @@ INSERT INTO incidents (id, number, type_id, customer_id, title, description, pri
 """
 
 
+def test_step_down_etapa9_removes_audit_and_keeps_the_rest(temp_db_url):
+    """Stepping down the Etapa 9 revision: 54 permissions (``audit.read`` is older and stays),
+    ``audit_log`` / ``audit_publication``, the three audit functions and every ``trg_audit_*``
+    trigger go away; Etapas 2-8 and their data stay. Going up again recreates them."""
+    _flask_db(temp_db_url, "upgrade")
+    _assert_at_head(_state(temp_db_url))
+    engine = sa.create_engine(temp_db_url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO customers (id, business_name, tax_identifier) "
+                    "VALUES (gen_random_uuid(), 'Cliente E9', 'T-9')"
+                )
+            )
+            audited = conn.execute(sa.text("SELECT count(*) FROM audit_log")).scalar()
+    finally:
+        engine.dispose()
+    assert audited == 1  # the trigger wrote the INSERT of the customer
+    assert (
+        _scalar(
+            temp_db_url,
+            "SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'trg\\_audit\\_%' "
+            "AND NOT tgisinternal",
+        )
+        >= 50
+    )
+
+    _flask_db(temp_db_url, "downgrade")  # Etapa 9 -> Etapa 8
+    state = _state(temp_db_url)
+    assert state["version"] is not None and state["version"] != _head()
+    assert state["counts"]["permissions"] == 54
+    assert not (AUDIT_TABLES & state["tables"])
+    assert not (AUDIT_FUNCTIONS & state["functions"])
+    assert not (AUDIT_STRUCTURAL_TRIGGERS & state["triggers"])
+    assert not any(t.startswith("trg_audit_") for t in state["triggers"])
+    assert (
+        _scalar(
+            temp_db_url,
+            "SELECT count(*) FROM permissions WHERE code = ANY(:codes)",
+            codes=sorted(AUDIT_PERMISSION_CODES),
+        )
+        == 0
+    )
+    # audit.read predates Etapa 9: it and its grants stay.
+    assert _scalar(temp_db_url, "SELECT count(*) FROM permissions WHERE code = 'audit.read'") == 1
+    assert (
+        _scalar(
+            temp_db_url,
+            "SELECT count(*) FROM role_permissions rp "
+            "JOIN permissions p ON p.id = rp.permission_id "
+            "WHERE p.code = 'audit.read'",
+        )
+        == 3
+    )
+    # Etapas 2-8 stay, and so does the shared append-only function of the earlier histories.
+    assert state["tables"] >= (
+        EXPECTED_TABLES
+        | CATALOG_TABLES
+        | INVENTORY_TABLES
+        | ORDER_TABLES
+        | SHIPMENT_TABLES
+        | DELIVERY_TABLES
+        | INCIDENT_TABLES
+    )
+    assert state["triggers"] >= (
+        CATALOG_TRIGGERS | INVENTORY_TRIGGERS | ORDER_TRIGGERS | SHIPMENT_TRIGGERS
+    )
+    assert "trace_append_only" in state["functions"]
+    assert _scalar(temp_db_url, "SELECT count(*) FROM customers WHERE tax_identifier = 'T-9'") == 1
+
+    _flask_db(temp_db_url, "upgrade")
+    _assert_at_head(_state(temp_db_url))
+    assert _scalar(temp_db_url, "SELECT count(*) FROM audit_log") == 0
+    assert _scalar(temp_db_url, "SELECT last_audit_id FROM audit_publication WHERE id = 1") == 0
+    _flask_db(temp_db_url, "downgrade", "base")  # leaves the shared database empty again
+
+
 def test_step_down_etapa8_removes_incidents_and_keeps_the_rest(temp_db_url):
     """Stepping down the Etapa 8 revision: 48 permissions (and their grants); the six incident
     tables with their triggers, functions and the sequence, plus the two ownership unique
@@ -525,6 +614,7 @@ def test_step_down_etapa8_removes_incidents_and_keeps_the_rest(temp_db_url):
     finally:
         engine.dispose()
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 9 -> Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 8 -> Etapa 7
     state = _state(temp_db_url)
     assert state["version"] is not None and state["version"] != _head()
@@ -585,6 +675,7 @@ def test_step_down_etapa7_keeps_delivered_shipments(temp_db_url):
     finally:
         engine.dispose()
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 9 -> Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 8 -> Etapa 7
     _flask_db(temp_db_url, "downgrade")  # Etapa 7 -> Etapa 6
     state = _state(temp_db_url)
@@ -638,6 +729,7 @@ def test_step_down_etapa6_converts_data(temp_db_url):
     _flask_db(temp_db_url, "upgrade")
     _seed_stage6_rows(temp_db_url)
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 7
     _flask_db(temp_db_url, "downgrade")  # Etapa 6
@@ -704,6 +796,7 @@ def test_step_down_etapa6_converts_data(temp_db_url):
 
 def test_step_down_and_up_one_revision(temp_db_url):
     _flask_db(temp_db_url, "upgrade")
+    _flask_db(temp_db_url, "downgrade")  # Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 7
     _flask_db(temp_db_url, "downgrade")  # Etapa 6

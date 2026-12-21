@@ -256,6 +256,15 @@ def _reset_state(app, snapshot) -> None:
         db.session.execute(
             sa.text("UPDATE incident_types SET is_active = true WHERE is_system AND NOT is_active")
         )
+        # Etapa 9: the restoration above (role_permissions, policies, incident types) fired the
+        # audit triggers. ``audit_log`` is append-only (no UPDATE/DELETE) but TRUNCATE does not
+        # fire row triggers: start every test with an empty registry (identity restarted) and the
+        # publication watermark of the migration (the singleton row, ``last_audit_id = 0``).
+        db.session.execute(sa.text("TRUNCATE audit_log RESTART IDENTITY"))
+        db.session.execute(sa.text("TRUNCATE audit_publication"))
+        db.session.execute(
+            sa.text("INSERT INTO audit_publication (id, last_audit_id) VALUES (1, 0)")
+        )
         db.session.commit()
         for name in mongo.db.list_collection_names():
             mongo.db.drop_collection(name)
@@ -378,3 +387,36 @@ def itypes(client, inc):
     from tests.incidents_helpers import types_by_code
 
     return types_by_code(client, inc["admin"])
+
+
+@pytest.fixture(scope="module")
+def world(_reference_snapshot, tmp_path_factory):
+    """Etapa 9: ONE end-to-end dataset per test module (built through the real API: receipts,
+    picked order split into two shipments, deliveries, incidents), for read-only tests of the audit
+    and traceability endpoints. Modules that use it must not use ``clean_db`` (it would wipe it).
+
+    Returns ``{"app", "client", "headers": {...}, "pre_audit_id": <last id before the API
+    calls>, ...ids...}``. Access tokens last 15 minutes: do not log in again for assertions that
+    count audit rows (login updates ``users.last_login_at``, which is audited)."""
+    from app.modules.customers.models import Customer
+    from app.seeds import seed_demo
+    from tests.audit_helpers import build_world
+
+    app = create_app("testing")
+    app.config["UPLOAD_DIR"] = str(tmp_path_factory.mktemp("world-uploads"))
+    _reset_state(app, _reference_snapshot)
+    with app.app_context():
+        seed_demo(DEMO_PASSWORD)
+        customers = {c.tax_identifier: c.id for c in db.session.scalars(sa.select(Customer))}
+        db.session.remove()
+    demo = {"andina": customers["30-71000001-1"], "plata": customers["30-71000002-9"]}
+    client = app.test_client()
+    with app.app_context():
+        pre = db.session.scalar(sa.text("SELECT coalesce(max(id), 0) FROM audit_log"))
+        db.session.remove()
+    data = build_world(client, demo)
+    data.update(app=app, client=client, pre_audit_id=int(pre))
+    try:
+        yield data
+    finally:
+        _reset_state(app, _reference_snapshot)

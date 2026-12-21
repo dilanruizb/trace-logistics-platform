@@ -53,9 +53,17 @@ COPY --chown=trace:trace app ./app
 COPY --chown=trace:trace migrations ./migrations
 COPY --chown=trace:trace run.py ./
 
+# Evidencias subidas (UPLOAD_DIR de producción): el volumen nombrado hereda este dueño.
+RUN mkdir -p /var/lib/trace/uploads && chown -R trace:trace /var/lib/trace
+ENV UPLOAD_DIR=/var/lib/trace/uploads
+
 USER trace
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5000/api/v1/health', timeout=4).status==200 else 1)"]
 
-CMD ["gunicorn", "-w", "3", "-b", "0.0.0.0:5000", "--access-logfile", "-", "run:app"]
+# Access log sin query string (puede contener emails/filtros): %(U)s = solo la ruta.
+# La app ya emite su propio log JSON por petición; este es el log del servidor WSGI.
+CMD ["gunicorn", "-w", "3", "-b", "0.0.0.0:5000", "--timeout", "60", "--graceful-timeout", "30", \
+     "--worker-tmp-dir", "/dev/shm", "--access-logfile", "-", \
+     "--access-logformat", "%(h)s \"%(m)s %(U)s\" %(s)s %(b)s %(L)s", "run:app"]

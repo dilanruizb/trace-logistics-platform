@@ -31,10 +31,11 @@ COPY --from=nginx-config csp-hashes.mjs /tmp/csp-hashes.mjs
 RUN npm run build \
     && node /tmp/csp-hashes.mjs dist/index.html > /app/csp-hashes.conf
 
-FROM nginx:alpine AS prod
+# nginx-unprivileged: corre como usuario no root (uid 101) y escucha en 8080.
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS prod
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY --from=build /app/csp-hashes.conf /etc/nginx/snippets/trace-csp-hashes.conf
 COPY --from=nginx-config security-headers.conf /etc/nginx/snippets/trace-security-headers.conf
 COPY --from=nginx-config nginx.conf /etc/nginx/conf.d/default.conf
-EXPOSE 80
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1/ || exit 1
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1

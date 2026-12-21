@@ -1,0 +1,249 @@
+# TRACE — pila de producción.
+#
+#   cp .env.production.example .env.production     # y reemplazar TODOS los "change-me"
+#   docker compose -f compose.prod.yaml --env-file .env.production up -d --build
+#
+# Redes: "data" y "app" son internas (sin salida a Internet); solo el frontend (nginx) publica un
+# puerto, por defecto en 127.0.0.1:8080, para que un terminador TLS (Caddy, Traefik, balanceador,
+# nginx del host) le reenvíe el tráfico HTTPS. PostgreSQL y MongoDB no publican ningún puerto.
+# El worker usa además la red "egress" porque necesita salida a SMTP y webhooks.
+# Operación completa: docs/operacion.md
+name: trace-prod
+
+x-image-backend: &image-backend ${TRACE_IMAGE_PREFIX:-trace}/backend:${TRACE_TAG:-local}
+x-image-frontend: &image-frontend ${TRACE_IMAGE_PREFIX:-trace}/frontend:${TRACE_TAG:-local}
+
+x-backend-build: &backend-build
+  context: ./backend
+  dockerfile: ../infrastructure/docker/backend.Dockerfile
+  target: prod
+
+x-hardening: &hardening
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+
+# Configuración común de la aplicación (backend, worker, migrate). La conexión a PostgreSQL se
+# define por servicio: el backend y el worker usan trace_app; migrate usa trace_owner.
+x-app-env: &app-env
+  APP_ENV: production
+  SECRET_KEY: ${SECRET_KEY:?definir SECRET_KEY}
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?definir JWT_SECRET_KEY}
+  JWT_ACCESS_TOKEN_MINUTES: ${JWT_ACCESS_TOKEN_MINUTES:-15}
+  JWT_REFRESH_TOKEN_DAYS: ${JWT_REFRESH_TOKEN_DAYS:-7}
+  JWT_COOKIE_SECURE: "true"
+  CORS_ORIGINS: ${CORS_ORIGINS:?definir CORS_ORIGINS (https://...)}
+  MONGO_URI: mongodb://${MONGO_APP_USER:?definir MONGO_APP_USER}:${MONGO_APP_PASSWORD:?definir MONGO_APP_PASSWORD}@mongo:27017/${MONGO_DB:-trace_events}?authSource=${MONGO_DB:-trace_events}
+  MONGO_DB: ${MONGO_DB:-trace_events}
+  LOGIN_MAX_FAILURES_PER_EMAIL: ${LOGIN_MAX_FAILURES_PER_EMAIL:-5}
+  LOGIN_MAX_FAILURES_PER_IP: ${LOGIN_MAX_FAILURES_PER_IP:-20}
+  LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-900}
+  TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-2}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
+  UPLOAD_DIR: /var/lib/trace/uploads
+  CARRIER_WEBHOOK_SECRETS: ${CARRIER_WEBHOOK_SECRETS:-}
+  DELIVERY_MAX_ATTEMPTS: ${DELIVERY_MAX_ATTEMPTS:-3}
+  EXPORT_MAX_ROWS: ${EXPORT_MAX_ROWS:-50000}
+  # Notificaciones: vacío = canal email deshabilitado (la app lo informa como "SMTP no configurado").
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+  SMTP_STARTTLS: ${SMTP_STARTTLS:-}
+  NOTIFY_MAX_ATTEMPTS: ${NOTIFY_MAX_ATTEMPTS:-6}
+  NOTIFY_POLL_SECONDS: ${NOTIFY_POLL_SECONDS:-5}
+  NOTIFY_BATCH_SIZE: ${NOTIFY_BATCH_SIZE:-50}
+
+# Secretos de webhooks salientes por NOMBRE de variable (integration_endpoints.secret_env):
+# se cargan desde .env.integrations (opcional, no versionado), ver .env.production.example.
+x-integrations-env: &integrations-env
+  - path: .env.integrations
+    required: false
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    init: true
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?definir POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?definir POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-trace}
+      TRACE_OWNER_PASSWORD: ${TRACE_OWNER_PASSWORD:?definir TRACE_OWNER_PASSWORD}
+      TRACE_APP_PASSWORD: ${TRACE_APP_PASSWORD:?definir TRACE_APP_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/scripts/postgres-init-prod:/docker-entrypoint-initdb.d:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 1g}
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    init: true
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:?definir MONGO_INITDB_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:?definir MONGO_INITDB_ROOT_PASSWORD}
+      MONGO_DB: ${MONGO_DB:-trace_events}
+      MONGO_APP_USER: ${MONGO_APP_USER:?definir MONGO_APP_USER}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?definir MONGO_APP_PASSWORD}
+    volumes:
+      - mongo_data:/data/db
+      - ./infrastructure/scripts/mongo-init-prod:/docker-entrypoint-initdb.d:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 1g}
+
+  # One-shot: migraciones con el rol DUEÑO (trace_owner) e índices de Mongo.
+  migrate:
+    image: *image-backend
+    build: *backend-build
+    <<: *hardening
+    restart: "no"
+    command: ["sh", "-c", "flask --app run db upgrade && flask --app run mongo init-indexes"]
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql+psycopg://trace_owner:${TRACE_OWNER_PASSWORD:?definir TRACE_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-trace}
+    depends_on:
+      postgres: {condition: service_healthy}
+      mongo: {condition: service_healthy}
+    networks: [data]
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 512m}
+
+  # One-shot: privilegios del rol de aplicación tras las migraciones (audit_log append-only, etc.).
+  db-grants:
+    image: postgres:16-alpine
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ["sh", "/scripts/postgres-post-migrate.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: trace_owner
+      PGPASSWORD: ${TRACE_OWNER_PASSWORD:?definir TRACE_OWNER_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-trace}
+    volumes:
+      - ./infrastructure/scripts/postgres-post-migrate.sh:/scripts/postgres-post-migrate.sh:ro
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks: [data]
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64m}
+
+  backend:
+    image: *image-backend
+    build: *backend-build
+    <<: *hardening
+    env_file: *integrations-env
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql+psycopg://trace_app:${TRACE_APP_PASSWORD:?definir TRACE_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-trace}
+    volumes:
+      - uploads:/var/lib/trace/uploads
+    depends_on:
+      postgres: {condition: service_healthy}
+      mongo: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+      db-grants: {condition: service_completed_successfully}
+    networks: [data, app]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5000/api/v1/health', timeout=4).status==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits: {cpus: "1.5", memory: 768m}
+
+  # Procesa la bandeja de salida: notificaciones, email (SMTP) y webhooks salientes.
+  worker:
+    image: *image-backend
+    build: *backend-build
+    <<: *hardening
+    command: ["flask", "--app", "run", "notifications", "dispatch", "--loop"]
+    env_file: *integrations-env
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql+psycopg://trace_app:${TRACE_APP_PASSWORD:?definir TRACE_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-trace}
+      NOTIFY_HEARTBEAT_FILE: /tmp/worker-heartbeat
+    depends_on:
+      backend: {condition: service_healthy}
+    networks: [data, egress]
+    # El healthcheck HTTP de la imagen no aplica al worker: el bucle toca NOTIFY_HEARTBEAT_FILE en cada
+    # ronda; se considera sano si el latido es reciente (< 3 min) y puede abrir una conexión con trace_app.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time,psycopg; assert time.time()-os.path.getmtime('/tmp/worker-heartbeat')<180; psycopg.connect(os.environ['DATABASE_URL'].replace('+psycopg',''), connect_timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 384m}
+
+  frontend:
+    image: *image-frontend
+    build:
+      context: ./frontend
+      dockerfile: ../infrastructure/docker/frontend.Dockerfile
+      target: prod
+      additional_contexts:
+        nginx-config: ./infrastructure/docker
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api/v1}
+    <<: *hardening
+    ports:
+      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-8080}:8080"
+    depends_on:
+      backend: {condition: service_healthy}
+    networks: [app, web]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 128m}
+
+networks:
+  data:
+    internal: true
+  app:
+    internal: true
+  web: {}
+  egress: {}
+
+volumes:
+  postgres_data:
+  mongo_data:
+  uploads:

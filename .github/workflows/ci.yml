@@ -83,6 +83,61 @@ jobs:
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
 
+  security:
+    name: Seguridad (dependencias + secretos)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # el escaneo de secretos recorre toda la historia
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pip-audit (runtime y desarrollo)
+        run: |
+          pip install pip-audit
+          pip-audit -r backend/requirements.txt
+          pip-audit -r backend/requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: npm audit (dependencias de producción del frontend y de e2e)
+        run: |
+          npm --prefix frontend audit --omit=dev --audit-level=high
+          npm --prefix tests/e2e audit --omit=dev --audit-level=high
+      - name: Escaneo de secretos (árbol y historia)
+        run: infrastructure/scripts/scan-secrets.sh
+
+  images:
+    name: Imágenes de producción (build + arranque)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Generar entorno de producción efímero
+        run: |
+          cp .env.production.example .env.production
+          while grep -q '=change-me$' .env.production; do
+            sed -i "0,/=change-me$/s//=$(openssl rand -hex 32)/" .env.production
+          done
+      - name: Validar compose.prod.yaml
+        run: docker compose -f compose.prod.yaml --env-file .env.production config -q
+      - name: Construir imágenes (backend y frontend, target prod)
+        run: docker compose -f compose.prod.yaml --env-file .env.production build
+      - name: Arrancar la pila de producción (migraciones, privilegios, health)
+        run: docker compose -f compose.prod.yaml --env-file .env.production up -d --no-build --wait --wait-timeout 300
+      - name: Health a través de nginx y rol de aplicación sin DDL/TRUNCATE
+        run: |
+          curl -fsS http://127.0.0.1:8080/api/v1/health
+          pw="$(grep '^TRACE_APP_PASSWORD=' .env.production | cut -d= -f2)"
+          out="$(docker compose -f compose.prod.yaml --env-file .env.production exec -T -e PGPASSWORD="$pw" postgres psql -h localhost -U trace_app -d trace -c 'TRUNCATE users' 2>&1 || true)"
+          echo "$out"; echo "$out" | grep -q 'permission denied'
+      - name: Logs de la pila
+        if: failure()
+        run: docker compose -f compose.prod.yaml --env-file .env.production logs --no-color
+      - if: always()
+        run: docker compose -f compose.prod.yaml --env-file .env.production down -v
+
   e2e:
     name: E2E (Playwright sobre Docker Compose)
     runs-on: ubuntu-latest

@@ -40,3 +40,8 @@ Thumbs.db
 
 # Claude local
 .claude/settings.local.json
+
+# Backups locales y entornos de producción (solo se versionan los *.example)
+backups/
+!.env.*.example
+.deploy-previous-tag

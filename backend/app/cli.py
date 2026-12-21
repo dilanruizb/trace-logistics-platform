@@ -1,8 +1,10 @@
 """Flask CLI: ``flask seed demo``, ``flask users create-admin``, ``flask mongo init-indexes``,
-``flask inventory check``."""
+``flask inventory check``, ``flask audit publish|reconcile|verify|stats``."""
 
 from __future__ import annotations
 
+import functools
+import json
 import uuid
 
 import click
@@ -10,10 +12,34 @@ import sqlalchemy as sa
 from flask import Flask, current_app
 from flask.cli import AppGroup
 
-seed_cli = AppGroup("seed", help="Datos de demostración (nunca en producción).")
-users_cli = AppGroup("users", help="Administración de usuarios.")
-mongo_cli = AppGroup("mongo", help="Mantenimiento de MongoDB.")
-inventory_cli = AppGroup("inventory", help="Controles de inventario.")
+
+class AuditedGroup(AppGroup):
+    """``AppGroup`` whose commands run with the audit context ``source=CLI`` / ``actor=SYSTEM``:
+    every change they make is attributed by the audit triggers (seeds included)."""
+
+    def command(self, *args, **kwargs):  # type: ignore[override]
+        decorator = super().command(*args, **kwargs)
+
+        def wrap(func):
+            @functools.wraps(func)
+            def audited(*a, **k):
+                from app.core.audit_context import set_cli_context
+
+                set_cli_context()
+                return func(*a, **k)
+
+            return decorator(audited)
+
+        return wrap
+
+
+seed_cli = AuditedGroup("seed", help="Datos de demostración (nunca en producción).")
+users_cli = AuditedGroup("users", help="Administración de usuarios.")
+mongo_cli = AuditedGroup("mongo", help="Mantenimiento de MongoDB.")
+inventory_cli = AuditedGroup("inventory", help="Controles de inventario.")
+audit_cli = AuditedGroup(
+    "audit", help="Auditoría: publicación a MongoDB, verificación, estadísticas."
+)
 
 
 @seed_cli.command("demo")
@@ -108,8 +134,105 @@ def inventory_check_command() -> None:
     raise click.ClickException(f"{len(differences)} diferencia(s) de inventario.")
 
 
+@audit_cli.command("publish")
+@click.option("--batch", default=500, show_default=True, type=click.IntRange(1, 5000))
+@click.option(
+    "--max-batches", default=None, type=click.IntRange(1), help="Tope de lotes (opcional)."
+)
+def audit_publish_command(batch: int, max_batches: int | None) -> None:
+    """Publica audit_log a MongoDB (colección audit_events) desde la marca de agua.
+
+    Idempotente (upsert por audit_id), solo filas con más de 30 s de antigüedad; la marca avanza
+    únicamente después de que Mongo confirma el lote. Sale con código 1 si Mongo falla."""
+    from app.modules.audit import publication
+
+    try:
+        result = publication.publish(batch, max_batches)
+    except publication.PublicationError as exc:
+        raise click.ClickException(f"Publicación interrumpida (la marca no avanzó): {exc}") from exc
+    if result.skipped_locked:
+        click.echo("Otro publicador está en curso; no se hizo nada.")
+        return
+    click.echo(
+        f"Publicadas {result.published} fila(s) en {result.batches} lote(s); "
+        f"marca de agua = {result.last_audit_id}."
+        + (
+            " Quedan filas recientes (<30 s) para la próxima corrida."
+            if result.pending_young
+            else ""
+        )
+    )
+
+
+@audit_cli.command("reconcile")
+@click.option("--from-id", required=True, type=click.IntRange(1), help="Primer id de audit_log.")
+@click.option("--to-id", required=True, type=click.IntRange(1), help="Último id de audit_log.")
+@click.option("--batch", default=500, show_default=True, type=click.IntRange(1, 5000))
+def audit_reconcile_command(from_id: int, to_id: int, batch: int) -> None:
+    """Compara un rango de ids con MongoDB y republica lo que falta o difiere (idempotente)."""
+    from app.modules.audit import publication
+
+    if from_id > to_id:
+        raise click.ClickException("--from-id no puede ser mayor que --to-id.")
+    try:
+        result = publication.reconcile(from_id, to_id, batch)
+    except publication.PublicationError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(
+        f"Revisadas {result.checked}; faltantes {result.missing}; con hash distinto "
+        f"{result.mismatched}; republicadas {result.republished}."
+    )
+
+
+@audit_cli.command("verify")
+@click.option("--entity-type", default=None, help="Tipo de entidad (tabla).")
+@click.option("--entity-id", default=None, type=click.UUID, help="Id de la entidad.")
+@click.option("--last", default=1000, show_default=True, type=click.IntRange(1, 1_000_000))
+def audit_verify_command(entity_type: str | None, entity_id: uuid.UUID | None, last: int) -> None:
+    """Verifica la cadena de hashes (de una entidad o de las últimas N filas).
+    Sale con código 1 si detecta alteraciones."""
+    from app.modules.audit.services import verify_chain
+
+    if (entity_type is None) != (entity_id is None):
+        raise click.ClickException("Indique --entity-type y --entity-id juntos.")
+    result = verify_chain(entity_type=entity_type, entity_id=entity_id, last=last)
+    click.echo(json.dumps(result, ensure_ascii=False, default=str))
+    if not result["ok"]:
+        raise click.ClickException("Se detectaron alteraciones en el registro de auditoría.")
+
+
+@audit_cli.command("stats")
+def audit_stats_command() -> None:
+    """Muestra totales de audit_log, marca de agua, pendientes y documentos en MongoDB."""
+    from app.modules.audit.publication import stats
+
+    click.echo(json.dumps(stats(), ensure_ascii=False, indent=2, default=str))
+
+
+def _enable_migration_audit(app: Flask) -> None:
+    """``flask db ...`` (Alembic opens its own connections): audit source MIGRATION."""
+    group = app.cli.commands.get("db")
+    if group is None or getattr(group, "_trace_audit_wrapped", False):
+        return
+    original = group.callback
+
+    @functools.wraps(original)
+    def callback(*args, **kwargs):
+        from app.core.audit_context import enable_migration_mode
+        from app.extensions import db
+
+        with app.app_context():
+            enable_migration_mode(db.engine)
+        return original(*args, **kwargs)
+
+    group.callback = callback
+    group._trace_audit_wrapped = True  # type: ignore[attr-defined]
+
+
 def register_cli(app: Flask) -> None:
     app.cli.add_command(seed_cli)
     app.cli.add_command(users_cli)
     app.cli.add_command(mongo_cli)
     app.cli.add_command(inventory_cli)
+    app.cli.add_command(audit_cli)
+    _enable_migration_audit(app)

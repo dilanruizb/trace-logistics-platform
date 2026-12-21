@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 EVENTS_COLLECTION = "events"
 INTEGRATION_LOGS_COLLECTION = "integration_logs"
+# Projection of PostgreSQL ``audit_log`` (written only by ``flask audit publish|reconcile``).
+AUDIT_EVENTS_COLLECTION = "audit_events"
 
 
 def _str_or_none(value: Any) -> str | None:
@@ -131,6 +133,7 @@ def ensure_indexes() -> dict[str, list[str]]:
     """Create (idempotently) the MongoDB indexes. Raises if MongoDB is unreachable."""
     events = mongo.db[EVENTS_COLLECTION]
     logs = mongo.db[INTEGRATION_LOGS_COLLECTION]
+    audit = mongo.db[AUDIT_EVENTS_COLLECTION]
     created = {
         EVENTS_COLLECTION: [
             events.create_index([("event_id", ASCENDING)], unique=True, name="uq_event_id"),
@@ -156,6 +159,24 @@ def ensure_indexes() -> dict[str, list[str]]:
                 name="ix_customer_time",
             ),
             logs.create_index([("correlation_id", ASCENDING)], name="ix_correlation_id"),
+        ],
+        AUDIT_EVENTS_COLLECTION: [
+            # ``_id`` is the audit_id (uuid): the upsert key that makes publication idempotent.
+            audit.create_index([("id", ASCENDING)], unique=True, name="uq_audit_pg_id"),
+            audit.create_index([("occurred_at", DESCENDING)], name="ix_occurred_at"),
+            audit.create_index(
+                [("entity_type", ASCENDING), ("entity_id", ASCENDING), ("id", ASCENDING)],
+                name="ix_entity",
+            ),
+            audit.create_index(
+                [("customer_id", ASCENDING), ("occurred_at", DESCENDING)], name="ix_customer_time"
+            ),
+            audit.create_index(
+                [("event_type", ASCENDING), ("occurred_at", DESCENDING)], name="ix_type_time"
+            ),
+            audit.create_index(
+                [("actor_user_id", ASCENDING), ("occurred_at", DESCENDING)], name="ix_actor_time"
+            ),
         ],
     }
     return created

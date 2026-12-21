@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import marshmallow as ma
-from flask import current_app, jsonify
+from flask import current_app, jsonify, request
 from flask_smorest import Api
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm.exc import StaleDataError
@@ -269,7 +269,39 @@ class TraceApi(Api):
 # --------------------------------------------------------------------------- #
 # Registration
 # --------------------------------------------------------------------------- #
+NUL_MESSAGE = "No puede contener caracteres nulos."
+
+
+def _contains_nul(value: Any) -> bool:
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_contains_nul(k) or _contains_nul(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_contains_nul(v) for v in value)
+    return False
+
+
+def reject_nul_bytes() -> None:
+    """Global guard: PostgreSQL text cannot hold NUL; reject it with 422, not 500.
+
+    Covers query string, path params, form fields and JSON bodies of every endpoint.
+    """
+    sources: dict[str, Any] = {
+        "query": request.args.to_dict(flat=False),
+        "path": request.view_args or {},
+        "form": request.form.to_dict(flat=False),
+    }
+    if request.is_json:
+        sources["json"] = request.get_json(silent=True)
+    for location, data in sources.items():
+        if data and _contains_nul(data):
+            raise ValidationError(details={"errors": {location: {"_schema": [NUL_MESSAGE]}}})
+
+
 def register_error_handlers(app: Flask) -> None:
+    app.before_request(reject_nul_bytes)
+
     @app.errorhandler(AppError)
     def handle_app_error(error: AppError):
         return error_response(

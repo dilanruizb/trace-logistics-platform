@@ -28,6 +28,7 @@ import sqlalchemy as sa
 from flask import g
 from flask_jwt_extended import get_jwt, verify_jwt_in_request
 
+from app.core.audit_context import set_actor
 from app.core.errors import ForbiddenError, UnauthorizedError
 from app.extensions import db
 
@@ -213,6 +214,7 @@ def authenticate_request() -> AuthContext:
     ctx = build_auth_context(user, session_id)
     g.auth = ctx
     g.current_user = user
+    set_actor(user.id)  # audit triggers attribute the transaction (and the next ones) to the user
     return ctx
 
 

@@ -15,6 +15,7 @@ from flask_jwt_extended.exceptions import JWTExtendedException
 from jwt import PyJWTError
 from sqlalchemy.orm import joinedload
 
+from app.core.audit_context import set_actor
 from app.core.errors import TooManyRequestsError, UnauthorizedError
 from app.core.events import EventStore
 from app.core.permissions import AuthContext, build_auth_context, user_can_authenticate
@@ -215,6 +216,7 @@ def login(email: str, password: str, client: ClientInfo) -> AuthResult:
         raise UnauthorizedError(INVALID_CREDENTIALS_MESSAGE, code="invalid_credentials")
 
     assert user is not None  # noqa: S101 - narrowed above
+    set_actor(user.id)  # credentials verified: the audit trail attributes the login to the user
     now = _now()
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
@@ -294,6 +296,7 @@ def refresh(token: str | None, csrf: str | None, client: ClientInfo) -> AuthResu
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+    set_actor(user_id)  # the session belongs to this user (checked above)
     now = _now()
     if token_row is None:
         db.session.rollback()

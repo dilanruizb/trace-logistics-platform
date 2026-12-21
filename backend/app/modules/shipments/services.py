@@ -43,6 +43,7 @@ from flask import current_app
 from sqlalchemy.exc import IntegrityError
 
 from app.core import uploads
+from app.core.audit_context import set_carrier_webhook_context
 from app.core.errors import (
     ConflictError,
     ForbiddenError,
@@ -1595,6 +1596,7 @@ def process_carrier_webhook(
     carrier = db.session.scalar(sa.select(Carrier).where(Carrier.code == code))
     if carrier is None or carrier.integration_type != "API":
         raise _webhook_not_found()
+    set_carrier_webhook_context()  # audit: actor_type CARRIER_API, source WEBHOOK
 
     provided = (signature_header or "").strip()
     if provided.lower().startswith("sha256="):

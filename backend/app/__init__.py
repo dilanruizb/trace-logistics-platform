@@ -22,6 +22,7 @@ def create_app(config_name: str | None = None) -> Flask:
     when omitted, ``APP_ENV`` is used.
     """
     from app.cli import register_cli
+    from app.core import audit_context
     from app.core.config import get_config
     from app.core.errors import register_error_handlers, register_jwt_handlers
     from app.core.logging import configure_logging
@@ -54,6 +55,7 @@ def create_app(config_name: str | None = None) -> Flask:
         "bearerAuth", {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
     )
 
+    audit_context.init_app(app)
     register_error_handlers(app)
     register_jwt_handlers(jwt)
     _register_blueprints(api)
@@ -71,6 +73,7 @@ def create_app(config_name: str | None = None) -> Flask:
 def _register_blueprints(api) -> None:
     from app.core.health import blp as health_blp
     from app.modules.approvals.routes import approvals_blp, decisions_blp, policies_blp
+    from app.modules.audit.routes import blp as audit_blp
     from app.modules.auth.routes import blp as auth_blp
     from app.modules.carriers.routes import blp as carriers_blp
     from app.modules.categories.routes import blp as categories_blp
@@ -93,6 +96,7 @@ def _register_blueprints(api) -> None:
         order_shipments_blp,
         shipments_blp,
     )
+    from app.modules.traceability.routes import blp as traceability_blp
     from app.modules.users.routes import blp as users_blp
     from app.modules.warehouses.routes import blp as warehouses_blp
     from app.modules.warehouses.routes import locations_blp
@@ -132,3 +136,5 @@ def _register_blueprints(api) -> None:
     api.register_blueprint(integrations_blp, url_prefix="/api/v1/integrations")
     api.register_blueprint(types_blp, url_prefix="/api/v1/incident-types")
     api.register_blueprint(incidents_blp, url_prefix="/api/v1/incidents")
+    api.register_blueprint(audit_blp, url_prefix="/api/v1/audit")
+    api.register_blueprint(traceability_blp, url_prefix="/api/v1/traceability")

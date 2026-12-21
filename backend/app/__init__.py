@@ -88,6 +88,7 @@ def _register_blueprints(api) -> None:
     from app.modules.products.routes import blp as products_blp
     from app.modules.products.routes import identifiers_blp
     from app.modules.receipts.routes import discrepancies_blp, receipt_orders_blp, receipts_blp
+    from app.modules.reports.routes import indicators_blp, portal_blp, reports_blp
     from app.modules.roles.routes import blp as roles_blp
     from app.modules.roles.routes import permissions_blp
     from app.modules.shipments.routes import (
@@ -137,4 +138,7 @@ def _register_blueprints(api) -> None:
     api.register_blueprint(types_blp, url_prefix="/api/v1/incident-types")
     api.register_blueprint(incidents_blp, url_prefix="/api/v1/incidents")
     api.register_blueprint(audit_blp, url_prefix="/api/v1/audit")
+    api.register_blueprint(reports_blp, url_prefix="/api/v1/reports")
+    api.register_blueprint(indicators_blp, url_prefix="/api/v1/indicators")
+    api.register_blueprint(portal_blp, url_prefix="/api/v1/portal")
     api.register_blueprint(traceability_blp, url_prefix="/api/v1/traceability")

@@ -57,6 +57,7 @@ from app.modules.receipts.models import (
     ReceiptOrder,
     ReceiptOrderLine,
 )
+from app.modules.reports.models import ReportExport
 from app.modules.shipments.models import (
     Dispatch,
     DispatchDocument,
@@ -120,6 +121,7 @@ __all__ = [
     "ReceiptOrder",
     "ReceiptOrderLine",
     "RefreshToken",
+    "ReportExport",
     "RequestApproval",
     "RequestAttachment",
     "Role",

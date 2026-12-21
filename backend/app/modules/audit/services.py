@@ -45,6 +45,7 @@ ENTITY_TYPE_LABELS: dict[str, str] = {
     "incident_evidences": "Evidencias de incidencia",
     "incident_resolutions": "Resoluciones de incidencia",
     "incident_types": "Tipos de incidencia",
+    "report_exports": "Exportaciones de reportes",
     "incidents": "Incidencias",
     "inventory_movements": "Movimientos de inventario",
     "inventory_reservation_allocations": "Asignaciones de reserva",

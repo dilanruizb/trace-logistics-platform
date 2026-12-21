@@ -164,6 +164,9 @@ class Config:
         # returned (no more reschedules). At least 1.
         self.DELIVERY_MAX_ATTEMPTS = max(1, _env_int("DELIVERY_MAX_ATTEMPTS", 3))
 
+        # Reports (Etapa 10): an export with more rows than this -> 422 ``export_too_large``.
+        self.EXPORT_MAX_ROWS = max(1, _env_int("EXPORT_MAX_ROWS", 50000))
+
     def _default_upload_dir(self) -> str:
         return DEFAULT_UPLOAD_DIR
 

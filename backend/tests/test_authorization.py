@@ -132,6 +132,7 @@ def test_picker_role_cannot_manage_users(client, make_user):
     me = client.get("/api/v1/auth/me", headers=headers).get_json()
     assert me["permissions"] == [
         "inventory.read",
+        "notifications.read",
         "orders.read",
         "picking.execute",
         "picking.read",
@@ -410,6 +411,7 @@ def test_scoped_assigner_only_reaches_its_customer(client, admin_headers, make_u
             "picking.read",
             "picking.execute",
             "traceability.read",
+            "notifications.read",
         ],
         role_scope=demo_data["andina"],
     )

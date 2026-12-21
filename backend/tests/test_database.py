@@ -85,6 +85,9 @@ INCIDENT_PERMISSIONS = {
 AUDIT_PERMISSIONS = {"audit.verify", "traceability.read"}
 # Etapa 10 (migration ae6f8a4b1c35): export of reports (granted wherever reports.read was).
 REPORT_PERMISSIONS = {"reports.export"}
+# Etapa 11 (migration b3c7d1e9f402): own notifications (every role but CARRIER) and the management
+# of outbound integrations (SUPER_ADMIN and LOGISTICS_ADMIN only).
+NOTIFICATION_PERMISSIONS = {"notifications.read", "integrations.manage"}
 PERMISSION_CATALOG = (
     PERMISSION_CATALOG
     | AUDIT_PERMISSIONS
@@ -95,6 +98,7 @@ PERMISSION_CATALOG = (
     | DELIVERY_PERMISSIONS
     | INCIDENT_PERMISSIONS
     | REPORT_PERMISSIONS
+    | NOTIFICATION_PERMISSIONS
 )
 
 SYSTEM_ROLES = {
@@ -208,6 +212,10 @@ SYSTEM_ROLES = {
         "traceability.read",
     },
 }
+
+for _role in SYSTEM_ROLES:
+    if _role not in ("SUPER_ADMIN", "LOGISTICS_ADMIN", "CARRIER"):
+        SYSTEM_ROLES[_role] = SYSTEM_ROLES[_role] | {"notifications.read"}
 
 
 @pytest.fixture

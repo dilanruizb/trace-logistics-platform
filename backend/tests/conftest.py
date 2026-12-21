@@ -24,6 +24,14 @@ DEMO_PASSWORD = "Trace-Demo-2026!"
 
 # Tables with per-test data (reference data -- permissions, system roles -- is preserved).
 TRANSACTIONAL_TABLES = (
+    # Etapa 11: notifications, outbox and outbound integrations (also emptied by the cascades of
+    # ``users`` / ``customers``; listed explicitly so the reset does not depend on them).
+    "integration_deliveries",
+    "integration_endpoints",
+    "notification_deliveries",
+    "notifications",
+    "notification_preferences",
+    "notification_outbox",
     # Etapa 8: incidents. ``incident_types`` is reference data (the 11 system types seeded by the
     # migration): it is NOT listed here, but ``TRUNCATE users ... CASCADE`` also empties it (it
     # has audit FKs to users), so ``_reset_state`` restores the snapshot of the system types.

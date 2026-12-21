@@ -324,7 +324,7 @@ def test_entity_types_match_the_installed_triggers(world):
             )
         )
     assert set(types) == tables
-    assert len(types) == 53
+    assert len(types) == 55
     assert all(label and label != key for key, label in types.items())
     assert types["orders"] == "Pedidos" and types["shipments"] == "Envíos"
     assert [i["label"].lower() for i in data["items"]] == sorted(

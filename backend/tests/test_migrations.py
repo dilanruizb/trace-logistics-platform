@@ -301,6 +301,24 @@ AUDIT_PERMISSION_CODES = {"audit.verify", "traceability.read"}
 # Etapa 10 (head revision ae6f8a4b1c35): report_exports (append-only, audited) + reports.export.
 REPORT_TABLES = {"report_exports"}
 REPORT_TRIGGERS = {"trg_report_exports_immutable", "trg_audit_report_exports"}
+# Etapa 11 (head revision b3c7d1e9f402): notifications + outbound integrations, 2 permissions.
+NOTIFICATION_TABLES = {
+    "notification_outbox",
+    "notifications",
+    "notification_preferences",
+    "notification_deliveries",
+    "integration_endpoints",
+    "integration_deliveries",
+}
+# Only configuration tables are audited; the high-volume technical ones are deliberately not.
+NOTIFICATION_TRIGGERS = {"trg_audit_integration_endpoints", "trg_audit_notification_preferences"}
+NOTIFICATION_NOT_AUDITED = {
+    "trg_audit_notification_outbox",
+    "trg_audit_notifications",
+    "trg_audit_notification_deliveries",
+    "trg_audit_integration_deliveries",
+}
+NOTIFICATION_PERMISSION_CODES = {"notifications.read", "integrations.manage"}
 INCIDENT_CONSTRAINTS = {
     "uq_picking_orders_id_customer_id",
     "uq_receipt_discrepancies_id_customer_id",
@@ -358,6 +376,7 @@ def _assert_at_head(state: dict) -> None:
         | INCIDENT_TABLES
         | AUDIT_TABLES
         | REPORT_TABLES
+        | NOTIFICATION_TABLES
     )
     assert "trg_user_roles_customer_scope" in state["triggers"]
     assert state["triggers"] >= (
@@ -369,13 +388,14 @@ def _assert_at_head(state: dict) -> None:
         | INCIDENT_TRIGGERS
         | AUDIT_STRUCTURAL_TRIGGERS
         | REPORT_TRIGGERS
+        | NOTIFICATION_TRIGGERS
     )
     assert any(t.startswith("trg_audit_") for t in state["triggers"])
     assert "user_roles_customer_scope" in state["functions"]
     assert state["functions"] >= (
         INVENTORY_FUNCTIONS | ORDER_FUNCTIONS | INCIDENT_FUNCTIONS | AUDIT_FUNCTIONS
     )
-    assert state["counts"]["permissions"] == 57
+    assert state["counts"]["permissions"] == 59
     assert state["counts"]["system_roles"] == 10
     assert state["counts"]["role_permissions"] > 0
 
@@ -525,6 +545,97 @@ INSERT INTO incidents (id, number, type_id, customer_id, title, description, pri
 """
 
 
+def _grants(url, code: str) -> list[str]:
+    engine = sa.create_engine(url)
+    try:
+        with engine.connect() as conn:
+            return list(
+                conn.execute(
+                    sa.text(
+                        "SELECT r.name FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+                        "JOIN permissions p ON p.id = rp.permission_id WHERE p.code = :c "
+                        "ORDER BY r.name"
+                    ),
+                    {"c": code},
+                ).scalars()
+            )
+    finally:
+        engine.dispose()
+
+
+def test_etapa11_upgrade_grants_triggers_and_step_down(temp_db_url):
+    """Etapa 11: 6 tables, only the two configuration tables audited, the grants of the two new
+    permissions (CARRIER never gets ``notifications.read``), and a clean step down to 57."""
+    _flask_db(temp_db_url, "upgrade")
+    state = _state(temp_db_url)
+    _assert_at_head(state)
+    assert state["tables"] >= NOTIFICATION_TABLES
+    assert state["triggers"] >= NOTIFICATION_TRIGGERS
+    assert not (NOTIFICATION_NOT_AUDITED & state["triggers"])
+    assert _grants(temp_db_url, "notifications.read") == sorted(
+        [
+            "AUDITOR",
+            "CUSTOMER_USER",
+            "DISPATCH_OPERATOR",
+            "LOGISTICS_ADMIN",
+            "PICKER",
+            "RECEIVING_OPERATOR",
+            "SUPER_ADMIN",
+            "SUPERVISOR",
+            "WAREHOUSE_OPERATOR",
+        ]
+    )
+    assert "CARRIER" not in _grants(temp_db_url, "notifications.read")
+    assert _grants(temp_db_url, "integrations.manage") == ["LOGISTICS_ADMIN", "SUPER_ADMIN"]
+    # The migration seeds permissions before the triggers exist: nothing is audited on a fresh DB.
+    assert _scalar(temp_db_url, "SELECT count(*) FROM audit_log") == 0
+    # Constraints of the new tables are enforced by the database.
+    engine = sa.create_engine(temp_db_url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO customers (id, business_name, tax_identifier) "
+                    "VALUES ('00000000-0000-4000-8000-0000000b1101', 'Cliente E11', 'T-11')"
+                )
+            )
+        for sql in (
+            "INSERT INTO notification_outbox (id, event_type, entity_type, entity_id, dedupe_key, "
+            "payload) VALUES (gen_random_uuid(), 'x', 'e', gen_random_uuid(), 'k', '[]'::jsonb)",
+            "INSERT INTO integration_endpoints (id, customer_id, name, url) VALUES "
+            "(gen_random_uuid(), '00000000-0000-4000-8000-0000000b1101', 'n', 'ftp://x.test/')",
+            "INSERT INTO integration_endpoints (id, customer_id, name, url, secret_env) VALUES "
+            "(gen_random_uuid(), '00000000-0000-4000-8000-0000000b1101', 'n', 'https://x.test/', "
+            "'minuscula')",
+        ):
+            with pytest.raises(sa.exc.IntegrityError), engine.begin() as conn:
+                conn.execute(sa.text(sql))
+    finally:
+        engine.dispose()
+
+    _flask_db(temp_db_url, "downgrade")  # Etapa 11 -> Etapa 10
+    state = _state(temp_db_url)
+    assert state["version"] is not None and state["version"] != _head()
+    assert state["counts"]["permissions"] == 57
+    assert not (NOTIFICATION_TABLES & state["tables"])
+    assert not (NOTIFICATION_TRIGGERS & state["triggers"])
+    assert (
+        _scalar(
+            temp_db_url,
+            "SELECT count(*) FROM permissions WHERE code = ANY(:codes)",
+            codes=sorted(NOTIFICATION_PERMISSION_CODES),
+        )
+        == 0
+    )
+    assert state["tables"] >= EXPECTED_TABLES | INCIDENT_TABLES | AUDIT_TABLES | REPORT_TABLES
+    assert state["triggers"] >= AUDIT_STRUCTURAL_TRIGGERS | REPORT_TRIGGERS
+    assert _scalar(temp_db_url, "SELECT count(*) FROM customers WHERE tax_identifier = 'T-11'") == 1
+
+    _flask_db(temp_db_url, "upgrade")
+    _assert_at_head(_state(temp_db_url))
+    _flask_db(temp_db_url, "downgrade", "base")  # leaves the shared database empty again
+
+
 def test_step_down_etapa10_removes_report_exports_and_keeps_the_rest(temp_db_url):
     """Stepping down the Etapa 10 revision: 56 permissions (``reports.export`` and its grants go
     away, ``reports.read`` stays), ``report_exports`` and its two triggers go away; Etapas 2-9 stay.
@@ -555,6 +666,7 @@ def test_step_down_etapa10_removes_report_exports_and_keeps_the_rest(temp_db_url
         engine.dispose()
     assert granted == readers and len(granted) == 5
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 11 -> Etapa 10
     _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
     state = _state(temp_db_url)
     assert state["version"] is not None and state["version"] != _head()
@@ -611,6 +723,7 @@ def test_step_down_etapa9_removes_audit_and_keeps_the_rest(temp_db_url):
         >= 50
     )
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 11 -> Etapa 10
     _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 9 -> Etapa 8
     state = _state(temp_db_url)
@@ -678,6 +791,7 @@ def test_step_down_etapa8_removes_incidents_and_keeps_the_rest(temp_db_url):
     finally:
         engine.dispose()
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 11 -> Etapa 10
     _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 9 -> Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 8 -> Etapa 7
@@ -740,6 +854,7 @@ def test_step_down_etapa7_keeps_delivered_shipments(temp_db_url):
     finally:
         engine.dispose()
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 11 -> Etapa 10
     _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 9 -> Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 8 -> Etapa 7
@@ -795,6 +910,7 @@ def test_step_down_etapa6_converts_data(temp_db_url):
     _flask_db(temp_db_url, "upgrade")
     _seed_stage6_rows(temp_db_url)
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 11 -> Etapa 10
     _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 8
@@ -863,6 +979,7 @@ def test_step_down_etapa6_converts_data(temp_db_url):
 
 def test_step_down_and_up_one_revision(temp_db_url):
     _flask_db(temp_db_url, "upgrade")
+    _flask_db(temp_db_url, "downgrade")  # Etapa 11 -> Etapa 10
     _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 8

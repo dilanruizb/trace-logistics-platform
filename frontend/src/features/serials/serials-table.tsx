@@ -25,6 +25,7 @@ import {
   serialStatusTargets,
 } from "@/features/serials/serial-status"
 import { formatDateTime } from "@/lib/format"
+import { TrajectoryIconLink } from "@/features/traceability/trace-links"
 import { cn } from "@/lib/utils"
 import type { Serial, SerialStatus } from "@/types/serials"
 
@@ -103,37 +104,40 @@ export function SerialsTable({
                 <SerialStatusBadge status={serial.status} />
               </TableCell>
               <TableCell className="px-4 py-3 text-right">
-                {canManage && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Acciones para el número de serie ${serial.serial_number}`}
-                      >
-                        <MoreHorizontal aria-hidden="true" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onSelect={() => onEdit(serial)}>
-                        <Pencil aria-hidden="true" />
-                        Editar
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      {serialStatusTargets(serial.status, canRelease).map((status) => (
-                        <DropdownMenuItem
-                          key={status}
-                          variant={status === "ACTIVE" ? "default" : "destructive"}
-                          onSelect={() => onStatus(serial, status)}
+                <div className="flex items-center justify-end gap-1">
+                  <TrajectoryIconLink subject="serial" id={serial.id} name={serial.serial_number} />
+                  {canManage && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Acciones para el número de serie ${serial.serial_number}`}
                         >
-                          {isSerialReactivation(serial.status, status)
-                            ? "Reactivar"
-                            : SERIAL_STATUS_ACTIONS[status]}
+                          <MoreHorizontal aria-hidden="true" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => onEdit(serial)}>
+                          <Pencil aria-hidden="true" />
+                          Editar
                         </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
+                        <DropdownMenuSeparator />
+                        {serialStatusTargets(serial.status, canRelease).map((status) => (
+                          <DropdownMenuItem
+                            key={status}
+                            variant={status === "ACTIVE" ? "default" : "destructive"}
+                            onSelect={() => onStatus(serial, status)}
+                          >
+                            {isSerialReactivation(serial.status, status)
+                              ? "Reactivar"
+                              : SERIAL_STATUS_ACTIONS[status]}
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </div>
               </TableCell>
             </TableRow>
           ))

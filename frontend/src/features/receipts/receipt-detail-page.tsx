@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react"
 import { useState } from "react"
 import { Link, useParams } from "react-router"
+import { TimelineButton } from "@/features/traceability/trace-links"
 import { ReportIncidentButton } from "@/features/incidents/report-incident-button"
 
 import { AuditCard } from "@/components/audit-info"
@@ -89,6 +90,7 @@ export function ReceiptDetailPage() {
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <TimelineButton kind="receipt" id={receipt.id} />
           <ReportIncidentButton
             type="RECEIPT"
             id={receipt.id}

@@ -59,6 +59,8 @@ export const PERMISSION_CODES = [
   "incidents.configure",
   "reports.read",
   "audit.read",
+  "audit.verify",
+  "traceability.read",
 ] as const
 
 export type PermissionCode = (typeof PERMISSION_CODES)[number]

@@ -15,6 +15,7 @@ import {
   FolderTree,
   Hash,
   Layers,
+  Waypoints,
   LayoutDashboard,
   ListChecks,
   MapPinCheck,
@@ -165,7 +166,19 @@ export const navigation: NavSection[] = [
         internalOnly: true,
       },
       { label: "Reportes", icon: ChartColumn, permission: "reports.read" },
-      { label: "Auditoría", icon: ScrollText, permission: "audit.read" },
+      {
+        label: "Auditoría",
+        icon: ScrollText,
+        to: "/auditoria",
+        permission: "audit.read",
+        internalOnly: true,
+      },
+      {
+        label: "Trazabilidad",
+        icon: Waypoints,
+        to: "/trazabilidad",
+        permission: "traceability.read",
+      },
     ],
   },
   {

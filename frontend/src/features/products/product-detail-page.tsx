@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { TrajectoryButton } from "@/features/traceability/trace-links"
 import { Can } from "@/features/auth/can"
 import { IdentifiersSection } from "@/features/identifiers/identifiers-section"
 import { ProductLotsPanel } from "@/features/lots/product-lots-panel"
@@ -80,6 +81,7 @@ export function ProductDetailPage() {
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <TrajectoryButton subject="product" id={product.id} />
           <Can permission="products.update">
             <Button variant="outline" onClick={() => setEditing(true)}>
               <Pencil aria-hidden="true" />

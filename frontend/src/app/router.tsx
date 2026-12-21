@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { createBrowserRouter, type RouteObject } from "react-router"
 
+import { AuditPage } from "@/features/audit/audit-page"
 import { ApprovalDecisionPage } from "@/features/approvals/approval-decision-page"
 import { ApprovalsPage } from "@/features/approvals/approvals-page"
 import { PoliciesPage } from "@/features/approvals/policies-page"
@@ -51,6 +52,13 @@ import { SerialsPage } from "@/features/serials/serials-page"
 import { ShipmentDetailPage } from "@/features/shipments/shipment-detail-page"
 import { ShipmentsPage } from "@/features/shipments/shipments-page"
 import { TrackingLookupPage } from "@/features/shipments/tracking-lookup-page"
+import { TimelinePage } from "@/features/traceability/timeline-page"
+import { TraceabilityPage } from "@/features/traceability/traceability-page"
+import {
+  LotTrajectoryPage,
+  ProductTrajectoryPage,
+  SerialTrajectoryPage,
+} from "@/features/traceability/trajectory-page"
 import { TransferDetailPage } from "@/features/transfers/transfer-detail-page"
 import { TransferFormPage } from "@/features/transfers/transfer-form-page"
 import { TransfersPage } from "@/features/transfers/transfers-page"
@@ -222,6 +230,12 @@ export const routes: RouteObject[] = [
       guarded("incidencias/:incidentId", "incidents.read", <IncidentDetailPage />),
       guarded("transportistas", "carriers.read", <CarriersPage />, true),
       guarded("transportistas/:carrierId", "carriers.read", <CarrierDetailPage />, true),
+      guarded("auditoria", "audit.read", <AuditPage />, true),
+      guarded("trazabilidad", "traceability.read", <TraceabilityPage />),
+      guarded("trazabilidad/productos/:id", "traceability.read", <ProductTrajectoryPage />),
+      guarded("trazabilidad/lotes/:id", "traceability.read", <LotTrajectoryPage />),
+      guarded("trazabilidad/series/:id", "traceability.read", <SerialTrajectoryPage />),
+      guarded("trazabilidad/:kind/:id", "traceability.read", <TimelinePage />),
       { path: "403", element: <ForbiddenPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

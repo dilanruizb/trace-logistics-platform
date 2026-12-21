@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 import { Link, useParams } from "react-router"
+import { TimelineButton } from "@/features/traceability/trace-links"
 import { ReportIncidentButton } from "@/features/incidents/report-incident-button"
 
 import { AuditCard } from "@/components/audit-info"
@@ -125,6 +126,7 @@ export function ShipmentDetailPage() {
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <TimelineButton kind="shipment" id={shipment.id} />
           <ReportIncidentButton
             type="SHIPMENT"
             id={shipment.id}

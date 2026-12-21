@@ -4,17 +4,21 @@ Plataforma web multicliente para recepción, almacenamiento, inventario, pedidos
 incidencias, aprobaciones, auditoría y reportes. Monolito modular: Flask + PostgreSQL + MongoDB en el
 backend y React + TypeScript en el frontend.
 
-> Estado: **Etapa 10 — portal de clientes, reportes e indicadores.** 14 reportes operativos con filtros (fechas, cliente,
-> depósito, producto, estado, transportista, operación), exportación CSV/XLSX con permiso `reports.export`, límite de
-> filas, protección contra inyección de fórmulas y registro de cada exportación; 8 indicadores con fórmula y base
-> explícitas (sin muestra → «Sin datos suficientes», nunca estimaciones; la exactitud de inventario es un proxy basado en
-> ajustes); portal del cliente con resumen real y documentos descargables, siempre aislado por cliente en el backend.
-> Etapa 9: auditoría por triggers en PostgreSQL (53 tablas), cadena de hashes y trazabilidad.
+> Estado: **Etapa 11 — integraciones, calidad final y despliegue (rama `feature/release-readiness`, pendiente de revisión).**
+> Notificaciones en la aplicación y por correo (SMTP opcional; sin configurar se informa `SKIPPED`, nunca «enviado»),
+> webhooks salientes firmados con HMAC y protección SSRF, worker `flask notifications dispatch`, `/health/ready`,
+> pantalla de roles y permisos, `compose.prod.yaml` con roles de BD separados (`trace_owner` / `trace_app`), scripts de
+> backup y restore probados, CI con auditoría de dependencias y secretos, y workflow de despliegue manual.
+> Procedimientos en [docs/operacion.md](docs/operacion.md); hallazgos en [docs/etapa11-seguridad.md](docs/etapa11-seguridad.md);
+> mediciones en [docs/etapa11-rendimiento.md](docs/etapa11-rendimiento.md). Las integraciones reales con APIs de
+> transportistas y sistemas de clientes siguen pendientes (solo existen las interfaces).
+> Etapa 10: portal, 14 reportes, 8 indicadores y exportación CSV/XLSX.
 > Contratos: [Etapa 3](docs/etapa3-catalogo-contrato.md) · [Etapa 4](docs/etapa4-inventario-contrato.md) ·
 > [Etapa 5](docs/etapa5-pedidos-contrato.md) · [Etapa 6](docs/etapa6-despachos-contrato.md) ·
 > [Etapa 7](docs/etapa7-entregas-contrato.md) · [Etapa 8](docs/etapa8-incidencias-contrato.md) ·
 > [Etapa 9](docs/etapa9-auditoria-contrato.md) ·
-> [Etapa 10](docs/etapa10-reportes-contrato.md).
+> [Etapa 10](docs/etapa10-reportes-contrato.md) ·
+> [Etapa 11](docs/etapa11-integraciones-contrato.md).
 
 ## Requisitos
 

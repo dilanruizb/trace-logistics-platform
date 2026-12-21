@@ -5,6 +5,7 @@ Alembic autogenerate sees all tables. Owned by the database engineer.
 """
 
 from app.modules.approvals.models import ApprovalPolicy, RequestApproval
+from app.modules.audit.models import AuditLog, AuditPublication
 from app.modules.auth.models import AuthSession, LoginAttempt, RefreshToken
 from app.modules.carriers.models import (
     Carrier,
@@ -69,6 +70,8 @@ from app.modules.warehouses.models import Location, Warehouse
 
 __all__ = [
     "ApprovalPolicy",
+    "AuditLog",
+    "AuditPublication",
     "AuthSession",
     "Carrier",
     "CarrierContact",

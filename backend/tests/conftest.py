@@ -420,3 +420,28 @@ def world(_reference_snapshot, tmp_path_factory):
         yield data
     finally:
         _reset_state(app, _reference_snapshot)
+
+
+@pytest.fixture(scope="module")
+def rworld(_reference_snapshot, tmp_path_factory):
+    """Etapa 10: ONE end-to-end dataset per test module with fixed timestamps (see
+    ``tests.reports_helpers``) for the read-only report / indicator / portal tests. Modules that
+    use it must not use ``clean_db``. Tests that export add rows to ``report_exports``."""
+    from app.modules.customers.models import Customer
+    from app.seeds import seed_demo
+    from tests.reports_helpers import build_reports_world
+
+    app = create_app("testing")
+    app.config["UPLOAD_DIR"] = str(tmp_path_factory.mktemp("reports-uploads"))
+    _reset_state(app, _reference_snapshot)
+    with app.app_context():
+        seed_demo(DEMO_PASSWORD)
+        customers = {c.tax_identifier: c.id for c in db.session.scalars(sa.select(Customer))}
+        db.session.remove()
+    demo = {"andina": customers["30-71000001-1"], "plata": customers["30-71000002-9"]}
+    client = app.test_client()
+    data = build_reports_world(app, client, demo)
+    try:
+        yield data
+    finally:
+        _reset_state(app, _reference_snapshot)

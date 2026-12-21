@@ -83,6 +83,8 @@ INCIDENT_PERMISSIONS = {
     "incidents.configure",
 }
 AUDIT_PERMISSIONS = {"audit.verify", "traceability.read"}
+# Etapa 10 (migration ae6f8a4b1c35): export of reports (granted wherever reports.read was).
+REPORT_PERMISSIONS = {"reports.export"}
 PERMISSION_CATALOG = (
     PERMISSION_CATALOG
     | AUDIT_PERMISSIONS
@@ -92,6 +94,7 @@ PERMISSION_CATALOG = (
     | SHIPMENT_PERMISSIONS
     | DELIVERY_PERMISSIONS
     | INCIDENT_PERMISSIONS
+    | REPORT_PERMISSIONS
 )
 
 SYSTEM_ROLES = {
@@ -111,6 +114,7 @@ SYSTEM_ROLES = {
         "shipments.read",
         "shipments.manage",
         "reports.read",
+        "reports.export",
         "carriers.read",
         "shipments.track",
         "traceability.read",
@@ -174,6 +178,7 @@ SYSTEM_ROLES = {
         "inventory.read",
         "shipments.read",
         "reports.read",
+        "reports.export",
         "audit.read",
         "warehouses.read",
         "receipts.read",
@@ -193,6 +198,7 @@ SYSTEM_ROLES = {
         "orders.create",
         "shipments.read",
         "reports.read",
+        "reports.export",
         "receipts.read",
         "requests.read",
         "orders.read",

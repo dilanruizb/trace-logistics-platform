@@ -298,6 +298,9 @@ AUDIT_TABLES = {"audit_log", "audit_publication"}
 AUDIT_FUNCTIONS = {"trace_audit_row", "trace_audit_row_hash", "audit_publication_guard"}
 AUDIT_STRUCTURAL_TRIGGERS = {"trg_audit_log_immutable", "trg_audit_publication_guard"}
 AUDIT_PERMISSION_CODES = {"audit.verify", "traceability.read"}
+# Etapa 10 (head revision ae6f8a4b1c35): report_exports (append-only, audited) + reports.export.
+REPORT_TABLES = {"report_exports"}
+REPORT_TRIGGERS = {"trg_report_exports_immutable", "trg_audit_report_exports"}
 INCIDENT_CONSTRAINTS = {
     "uq_picking_orders_id_customer_id",
     "uq_receipt_discrepancies_id_customer_id",
@@ -354,6 +357,7 @@ def _assert_at_head(state: dict) -> None:
         | DELIVERY_TABLES
         | INCIDENT_TABLES
         | AUDIT_TABLES
+        | REPORT_TABLES
     )
     assert "trg_user_roles_customer_scope" in state["triggers"]
     assert state["triggers"] >= (
@@ -364,13 +368,14 @@ def _assert_at_head(state: dict) -> None:
         | DELIVERY_TRIGGERS
         | INCIDENT_TRIGGERS
         | AUDIT_STRUCTURAL_TRIGGERS
+        | REPORT_TRIGGERS
     )
     assert any(t.startswith("trg_audit_") for t in state["triggers"])
     assert "user_roles_customer_scope" in state["functions"]
     assert state["functions"] >= (
         INVENTORY_FUNCTIONS | ORDER_FUNCTIONS | INCIDENT_FUNCTIONS | AUDIT_FUNCTIONS
     )
-    assert state["counts"]["permissions"] == 56
+    assert state["counts"]["permissions"] == 57
     assert state["counts"]["system_roles"] == 10
     assert state["counts"]["role_permissions"] > 0
 
@@ -520,6 +525,64 @@ INSERT INTO incidents (id, number, type_id, customer_id, title, description, pri
 """
 
 
+def test_step_down_etapa10_removes_report_exports_and_keeps_the_rest(temp_db_url):
+    """Stepping down the Etapa 10 revision: 56 permissions (``reports.export`` and its grants go
+    away, ``reports.read`` stays), ``report_exports`` and its two triggers go away; Etapas 2-9 stay.
+    Going up again recreates them and grants ``reports.export`` to the roles that read reports."""
+    _flask_db(temp_db_url, "upgrade")
+    _assert_at_head(_state(temp_db_url))
+    grants_sql = (
+        "SELECT r.name FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+        "JOIN permissions p ON p.id = rp.permission_id WHERE p.code = 'reports.export' "
+        "ORDER BY r.name"
+    )
+    engine = sa.create_engine(temp_db_url)
+    try:
+        with engine.connect() as conn:
+            granted = conn.execute(sa.text(grants_sql)).scalars().all()
+            readers = (
+                conn.execute(
+                    sa.text(
+                        "SELECT r.name FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+                        "JOIN permissions p ON p.id = rp.permission_id "
+                        "WHERE p.code = 'reports.read' ORDER BY r.name"
+                    )
+                )
+                .scalars()
+                .all()
+            )
+    finally:
+        engine.dispose()
+    assert granted == readers and len(granted) == 5
+
+    _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
+    state = _state(temp_db_url)
+    assert state["version"] is not None and state["version"] != _head()
+    assert state["counts"]["permissions"] == 56
+    assert not (REPORT_TABLES & state["tables"])
+    assert not (REPORT_TRIGGERS & state["triggers"])
+    assert (
+        _scalar(temp_db_url, "SELECT count(*) FROM permissions WHERE code = 'reports.export'") == 0
+    )
+    assert _scalar(temp_db_url, "SELECT count(*) FROM permissions WHERE code = 'reports.read'") == 1
+    assert state["tables"] >= EXPECTED_TABLES | INCIDENT_TABLES | AUDIT_TABLES
+    assert state["triggers"] >= AUDIT_STRUCTURAL_TRIGGERS
+
+    _flask_db(temp_db_url, "upgrade")
+    _assert_at_head(_state(temp_db_url))
+    _flask_db(temp_db_url, "downgrade", "base")  # leaves the shared database empty again
+
+
+def test_fresh_upgrade_leaves_an_empty_audit_log(temp_db_url):
+    """Migrations seed reference data before the audit triggers exist: a freshly upgraded database
+    has no audit rows (the grants of ``reports.export`` must not be audited by the migration)."""
+    _flask_db(temp_db_url, "upgrade")
+    try:
+        assert _scalar(temp_db_url, "SELECT count(*) FROM audit_log") == 0
+    finally:
+        _flask_db(temp_db_url, "downgrade", "base")
+
+
 def test_step_down_etapa9_removes_audit_and_keeps_the_rest(temp_db_url):
     """Stepping down the Etapa 9 revision: 54 permissions (``audit.read`` is older and stays),
     ``audit_log`` / ``audit_publication``, the three audit functions and every ``trg_audit_*``
@@ -548,6 +611,7 @@ def test_step_down_etapa9_removes_audit_and_keeps_the_rest(temp_db_url):
         >= 50
     )
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 9 -> Etapa 8
     state = _state(temp_db_url)
     assert state["version"] is not None and state["version"] != _head()
@@ -614,6 +678,7 @@ def test_step_down_etapa8_removes_incidents_and_keeps_the_rest(temp_db_url):
     finally:
         engine.dispose()
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 9 -> Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 8 -> Etapa 7
     state = _state(temp_db_url)
@@ -675,6 +740,7 @@ def test_step_down_etapa7_keeps_delivered_shipments(temp_db_url):
     finally:
         engine.dispose()
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 9 -> Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 8 -> Etapa 7
     _flask_db(temp_db_url, "downgrade")  # Etapa 7 -> Etapa 6
@@ -729,6 +795,7 @@ def test_step_down_etapa6_converts_data(temp_db_url):
     _flask_db(temp_db_url, "upgrade")
     _seed_stage6_rows(temp_db_url)
 
+    _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 7
@@ -796,6 +863,7 @@ def test_step_down_etapa6_converts_data(temp_db_url):
 
 def test_step_down_and_up_one_revision(temp_db_url):
     _flask_db(temp_db_url, "upgrade")
+    _flask_db(temp_db_url, "downgrade")  # Etapa 10 -> Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 9
     _flask_db(temp_db_url, "downgrade")  # Etapa 8
     _flask_db(temp_db_url, "downgrade")  # Etapa 7

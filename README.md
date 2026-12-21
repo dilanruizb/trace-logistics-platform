@@ -4,15 +4,17 @@ Plataforma web multicliente para recepción, almacenamiento, inventario, pedidos
 incidencias, aprobaciones, auditoría y reportes. Monolito modular: Flask + PostgreSQL + MongoDB en el
 backend y React + TypeScript en el frontend.
 
-> Estado: **Etapa 9 — auditoría y trazabilidad integral.** Registro de auditoría en PostgreSQL escrito por triggers
-> en la misma transacción que cada cambio (52 tablas de negocio), append-only, con actor, origen, solicitud y cadena
-> de hashes por entidad verificable (`/audit/integrity`, `flask audit verify`); publicación idempotente a MongoDB con
-> marca de agua (`flask audit publish|reconcile`); historial de producto, lote y serie, y líneas de tiempo de pedidos,
-> recepciones y envíos. Los clientes ven la trazabilidad de lo propio, sin actores ni ubicaciones internas.
+> Estado: **Etapa 10 — portal de clientes, reportes e indicadores.** 14 reportes operativos con filtros (fechas, cliente,
+> depósito, producto, estado, transportista, operación), exportación CSV/XLSX con permiso `reports.export`, límite de
+> filas, protección contra inyección de fórmulas y registro de cada exportación; 8 indicadores con fórmula y base
+> explícitas (sin muestra → «Sin datos suficientes», nunca estimaciones; la exactitud de inventario es un proxy basado en
+> ajustes); portal del cliente con resumen real y documentos descargables, siempre aislado por cliente en el backend.
+> Etapa 9: auditoría por triggers en PostgreSQL (53 tablas), cadena de hashes y trazabilidad.
 > Contratos: [Etapa 3](docs/etapa3-catalogo-contrato.md) · [Etapa 4](docs/etapa4-inventario-contrato.md) ·
 > [Etapa 5](docs/etapa5-pedidos-contrato.md) · [Etapa 6](docs/etapa6-despachos-contrato.md) ·
 > [Etapa 7](docs/etapa7-entregas-contrato.md) · [Etapa 8](docs/etapa8-incidencias-contrato.md) ·
-> [Etapa 9](docs/etapa9-auditoria-contrato.md).
+> [Etapa 9](docs/etapa9-auditoria-contrato.md) ·
+> [Etapa 10](docs/etapa10-reportes-contrato.md).
 
 ## Requisitos
 

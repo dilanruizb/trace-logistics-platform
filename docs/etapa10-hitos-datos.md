@@ -1,0 +1,25 @@
+# Etapa 10 — Hitos y columnas reales por indicador
+
+Revisión de los modelos reales (migraciones hasta `ae6f8a4b1c35`). No se agregó ninguna columna: todos los hitos del
+contrato §7 se pueden derivar de datos existentes, con las salvedades indicadas. Los historiales `order_events`,
+`shipment_tracking_events` y `delivery_attempts` son append-only, por lo que los hitos derivados de ellos son estables.
+
+| Indicador | Inicio (tabla.columna) | Fin (tabla.columna) | Disponible | Observaciones |
+|---|---|---|---|---|
+| `avg_receipt_time` | `receipt_orders.created_at` | `MAX(receipts.received_at)` de la orden (`receipts.receipt_order_id = receipt_orders.id`), solo para órdenes con `receipt_orders.status IN ('RECEIVED','CLOSED')` | Derivable | NO existe `completed_at`/`received_at` en `receipt_orders` ni estado `COMPLETED` (estados: OPEN, PARTIALLY_RECEIVED, RECEIVED, CLOSED, CANCELLED). `closed_at` es el cierre administrativo (puede ser muy posterior), no la finalización física. Las recepciones (`receipts`) nacen confirmadas (`received_at`, default now()). Con recepciones parciales el fin es la última recepción. Una orden CLOSED con faltantes sin recibir completo queda incluida; documentar en `note` o filtrar a `RECEIVED` + `CLOSED` con todas las líneas completas. |
+| `avg_picking_time` | `picking_orders.created_at` | `picking_orders.completed_at` (`status = 'COMPLETED'`) | Si | CHECK `(status='COMPLETED') = (completed_at IS NOT NULL)`. También existe `started_at` (si se quisiera medir solo ejecución). |
+| `avg_dispatch_time` | Pedido preparado: `order_events.created_at` donde `event_type = 'picking_completed'` y `to_status = 'PICKED'` (primer evento por pedido); alternativa más simple: `picking_orders.completed_at` | `shipments.dispatched_at` (`status` en DISPATCHED, IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED, FAILED_DELIVERY, RETURNED) | Derivable | NO hay `orders.prepared_at`. El estado PICKED del pedido solo queda en `order_events` (`to_status='PICKED'`). Un pedido puede tener varios envíos y varios picking: usar, para cada envío, el último `picking_completed` del pedido anterior a `dispatched_at` (o el primero con `to_status='PICKED'`); definirlo explícitamente en `basis`. Pedidos con preparación parcial (`PARTIALLY_PICKED`) no tienen hito PICKED hasta completar. Si `dispatched_at` < hito, descartar la muestra. |
+| `avg_delivery_time` | `shipments.dispatched_at` | `shipment_tracking_events.occurred_at` con `status = 'DELIVERED'` (último por envío), o `MAX(delivery_attempts.attempted_at)` con `result IN ('DELIVERED','PARTIAL')` | Derivable | NO existe `shipments.delivered_at`. El servicio de entregas siempre escribe un tracking event `DELIVERED` con `occurred_at = attempted_at` al pasar el envío a DELIVERED (`deliveries/services.py`, ~l. 802). Preferir `shipment_tracking_events` (`ix` por envío/fecha). Un envío DELIVERED solo con intentos parciales previos cuenta desde el último intento que lo completó. |
+| `delivery_success_rate` | — | Finalización: DELIVERED = tracking event `DELIVERED` (`occurred_at`); RETURNED = `shipments.returned_at` | Si | Período por fecha de finalización. `shipments.status` actual refleja el estado final; el filtro de período usa las fechas anteriores. FAILED_DELIVERY no es final (puede reprogramarse), por eso se excluye. |
+| `partial_delivery_rate` | — | `delivery_attempts.result = 'PARTIAL'` por `shipment_id`, sobre envíos con >= 1 `delivery_attempts` | Si | Los intentos son inmutables y NO tienen estado de anulación: «no anulado» del contrato no aplica a intentos (solo `delivery_evidences` tiene `voided_at`). Período: `delivery_attempts.attempted_at`. Tabla `delivery_attempts` ya tiene `customer_id` e índices por `attempted_at`. |
+| `incidents_by_period` | `incidents.created_at` | — | Si | Desglose por tipo: `incidents.type_id` -> `incident_types`. También `occurred_at` (cuándo ocurrió el hecho) pero el contrato pide creación. |
+| `inventory_accuracy` (proxy) | `inventory_movements.created_at` | Ajustes: `inventory_movements.movement_type = 'ADJUSTMENT'` (cantidad en `quantity`), existencias movidas: suma de `quantity` de todos los movimientos del período | Si (proxy) | No hay conteos físicos/cíclicos en el modelo; es un proxy y `note` debe aclararlo. `quantity` es siempre > 0 (CHECK): el signo del ajuste está en `from_location_id`/`to_location_id`; las correcciones usan además `REVERSAL` (excluir de «ajustes» si compensan un movimiento no-ajuste). |
+
+## Hitos faltantes (sin columna dedicada)
+
+1. Finalización de la orden de recepción (`receipt_orders` no tiene `completed_at`): se deriva de `receipts.received_at`.
+2. Pedido preparado (`orders` no tiene `prepared_at`): se deriva de `order_events` (`to_status='PICKED'`) o `picking_orders.completed_at`.
+3. Entrega (`shipments` no tiene `delivered_at`): se deriva de `shipment_tracking_events` (`status='DELIVERED'`) o de `delivery_attempts`.
+
+Ninguno es imprescindible agregarlo: las fuentes son append-only y consistentes con los CHECK existentes. Si el rendimiento
+de las agregaciones lo exigiera (medido), la opción es una columna desnormalizada con trigger en una etapa posterior.
